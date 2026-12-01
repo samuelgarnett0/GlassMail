@@ -1,0 +1,474 @@
+name: Setup and Build Nuvio Mail APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Project Structure and Source Files
+        run: |
+          mkdir -p app/src/main/java/com/nuviomail/app
+          mkdir -p app/src/main/res/values
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "NuvioMail"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.0" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.nuviomail.app"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.nuviomail.app"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+              buildFeatures {
+                  compose = true
+              }
+              composeOptions {
+                  kotlinCompilerExtensionVersion = "1.5.14"
+              }
+              packaging {
+                  resources {
+                      excludes += "/META-INF/{AL2.0,LGPL2.1}"
+                      excludes += "META-INF/NOTICE.md"
+                      excludes += "META-INF/LICENSE.md"
+                      excludes += "META-INF/DEPENDENCIES"
+                  }
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.2")
+              implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
+              implementation("androidx.activity:activity-compose:1.9.0")
+              implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.ui:ui-graphics")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-extended")
+              implementation("androidx.security:security-crypto:1.1.0-alpha06")
+              implementation("com.sun.mail:android-mail:1.6.7")
+              implementation("com.sun.mail:android-activation:1.6.7")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+              implementation("org.json:json:20240303")
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/strings.xml
+          <resources>
+              <string name="app_name">Nuvio Mail</string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+              <application
+                  android:allowBackup="false"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.CATEGORY_LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nuviomail/app/Models.kt
+          package com.nuviomail.app
+
+          import java.util.UUID
+
+          enum class MailFolder(val label: String, val imapKeywords: List<String>) {
+              INBOX("Inbox", listOf("INBOX")),
+              DRAFTS("Drafts", listOf("Drafts", "[Gmail]/Drafts", "Draft")),
+              SPAM("Spam", listOf("Junk", "Spam", "[Gmail]/Spam", "Bulk Mail")),
+              BIN("Bin", listOf("Trash", "Bin", "[Gmail]/Trash", "Deleted", "Deleted Items"))
+          }
+
+          enum class SwipeAction(val label: String) {
+              DELETE("Move to Bin"),
+              TOGGLE_READ("Toggle Read/Unread"),
+              STAR("Star / Flag"),
+              SPAM("Mark as Spam")
+          }
+
+          enum class CardDensity(val label: String, val verticalPaddingDp: Int, val spacingDp: Int) {
+              COMPACT("Compact", 10, 6),
+              COZY("Cozy", 14, 10),
+              SPACIOUS("Spacious", 18, 14)
+          }
+
+          data class EmailAccount(
+              val id: String = UUID.randomUUID().toString(),
+              val displayName: String,
+              val email: String,
+              val password: String,
+              val imapHost: String,
+              val imapPort: Int = 993,
+              val smtpHost: String,
+              val smtpPort: Int = 465,
+              val avatarColorHex: Long = 0xFF38BDF8
+          ) {
+              val initials: String
+                  get() = displayName.trim().split(" ")
+                      .filter { it.isNotEmpty() }
+                      .take(2)
+                      .joinToString("") { it.first().uppercase() }
+                      .ifEmpty { email.take(2).uppercase() }
+          }
+
+          data class EmailMessage(
+              val uid: Long,
+              val messageNumber: Int,
+              val senderName: String,
+              val senderEmail: String,
+              val subject: String,
+              val snippet: String,
+              val bodyText: String,
+              val bodyHtml: String?,
+              val dateFormatted: String,
+              val timestamp: Long,
+              val isRead: Boolean,
+              val isStarred: Boolean,
+              val folder: MailFolder
+          )
+
+          data class UiCustomization(
+              val amoledBlack: Boolean = false,
+              val glassOpacity: Float = 0.78f,
+              val cornerRadiusDp: Int = 16,
+              val density: CardDensity = CardDensity.COZY,
+              val accentColorHex: Long = 0xFF38BDF8,
+              val showAvatars: Boolean = true,
+              val previewLines: Int = 2,
+              val swipeLeftAction: SwipeAction = SwipeAction.DELETE,
+              val swipeRightAction: SwipeAction = SwipeAction.TOGGLE_READ,
+              val visibleFolders: List<MailFolder> = listOf(
+                  MailFolder.INBOX,
+                  MailFolder.DRAFTS,
+                  MailFolder.SPAM,
+                  MailFolder.BIN
+              )
+          )
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nuviomail/app/StorageRepository.kt
+          package com.nuviomail.app
+
+          import android.content.Context
+          import androidx.security.crypto.EncryptedSharedPreferences
+          import androidx.security.crypto.MasterKey
+          import org.json.JSONArray
+          import org.json.JSONObject
+
+          class StorageRepository(context: Context) {
+              private val masterKey = MasterKey.Builder(context)
+                  .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                  .build()
+
+              private val securePrefs = EncryptedSharedPreferences.create(
+                  context,
+                  "nuvio_mail_secure_vault",
+                  masterKey,
+                  EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                  EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+              )
+
+              private val uiPrefs = context.getSharedPreferences("nuvio_mail_ui", Context.MODE_PRIVATE)
+
+              fun loadAccounts(): List<EmailAccount> {
+                  val raw = securePrefs.getString("accounts_json", "[]") ?: "[]"
+                  val array = JSONArray(raw)
+                  val list = mutableListOf<EmailAccount>()
+                  for (i in 0 until array.length()) {
+                      val obj = array.getJSONObject(i)
+                      list.add(
+                          EmailAccount(
+                              id = obj.getString("id"),
+                              displayName = obj.getString("displayName"),
+                              email = obj.getString("email"),
+                              password = obj.getString("password"),
+                              imapHost = obj.getString("imapHost"),
+                              imapPort = obj.optInt("imapPort", 993),
+                              smtpHost = obj.getString("smtpHost"),
+                              smtpPort = obj.optInt("smtpPort", 465),
+                              avatarColorHex = obj.optLong("avatarColorHex", 0xFF38BDF8)
+                          )
+                      )
+                  }
+                  return list
+              }
+
+              fun saveAccounts(accounts: List<EmailAccount>) {
+                  val array = JSONArray()
+                  accounts.forEach { acc ->
+                      val obj = JSONObject().apply {
+                          put("id", acc.id)
+                          put("displayName", acc.displayName)
+                          put("email", acc.email)
+                          put("password", acc.password)
+                          put("imapHost", acc.imapHost)
+                          put("imapPort", acc.imapPort)
+                          put("smtpHost", acc.smtpHost)
+                          put("smtpPort", acc.smtpPort)
+                          put("avatarColorHex", acc.avatarColorHex)
+                      }
+                      array.put(obj)
+                  }
+                  securePrefs.edit().putString("accounts_json", array.toString()).apply()
+              }
+
+              fun loadCustomization(): UiCustomization {
+                  val folderNames = uiPrefs.getString("visibleFolders", null)
+                  val folders = if (folderNames.isNullOrBlank()) {
+                      listOf(MailFolder.INBOX, MailFolder.DRAFTS, MailFolder.SPAM, MailFolder.BIN)
+                  } else {
+                      folderNames.split(",").mapNotNull { runCatching { MailFolder.valueOf(it) }.getOrNull() }
+                          .ifEmpty { listOf(MailFolder.INBOX) }
+                  }
+
+                  return UiCustomization(
+                      amoledBlack = uiPrefs.getBoolean("amoledBlack", false),
+                      glassOpacity = uiPrefs.getFloat("glassOpacity", 0.78f),
+                      cornerRadiusDp = uiPrefs.getInt("cornerRadiusDp", 16),
+                      density = runCatching {
+                          CardDensity.valueOf(uiPrefs.getString("density", "COZY") ?: "COZY")
+                      }.getOrDefault(CardDensity.COZY),
+                      accentColorHex = uiPrefs.getLong("accentColorHex", 0xFF38BDF8),
+                      showAvatars = uiPrefs.getBoolean("showAvatars", true),
+                      previewLines = uiPrefs.getInt("previewLines", 2),
+                      swipeLeftAction = runCatching {
+                          SwipeAction.valueOf(uiPrefs.getString("swipeLeft", "DELETE") ?: "DELETE")
+                      }.getOrDefault(SwipeAction.DELETE),
+                      swipeRightAction = runCatching {
+                          SwipeAction.valueOf(uiPrefs.getString("swipeRight", "TOGGLE_READ") ?: "TOGGLE_READ")
+                      }.getOrDefault(SwipeAction.TOGGLE_READ),
+                      visibleFolders = folders
+                  )
+              }
+
+              fun saveCustomization(config: UiCustomization) {
+                  uiPrefs.edit()
+                      .putBoolean("amoledBlack", config.amoledBlack)
+                      .putFloat("glassOpacity", config.glassOpacity)
+                      .putInt("cornerRadiusDp", config.cornerRadiusDp)
+                      .putString("density", config.density.name)
+                      .putLong("accentColorHex", config.accentColorHex)
+                      .putBoolean("showAvatars", config.showAvatars)
+                      .putInt("previewLines", config.previewLines)
+                      .putString("swipeLeft", config.swipeLeftAction.name)
+                      .putString("swipeRight", config.swipeRightAction.name)
+                      .putString("visibleFolders", config.visibleFolders.joinToString(",") { it.name })
+                      .apply()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nuviomail/app/MailEngine.kt
+          package com.nuviomail.app
+
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+          import java.util.Properties
+          import javax.mail.Authenticator
+          import javax.mail.Flags
+          import javax.mail.Folder
+          import javax.mail.Message
+          import javax.mail.Multipart
+          import javax.mail.Part
+          import javax.mail.PasswordAuthentication
+          import javax.mail.Session
+          import javax.mail.Store
+          import javax.mail.Transport
+          import javax.mail.UIDFolder
+          import javax.mail.internet.InternetAddress
+          import javax.mail.internet.MimeMessage
+
+          class MailEngine {
+
+              private fun createImapStore(account: EmailAccount): Store {
+                  val props = Properties().apply {
+                      put("mail.store.protocol", "imaps")
+                      put("mail.imaps.host", account.imapHost)
+                      put("mail.imaps.port", account.imapPort.toString())
+                      put("mail.imaps.ssl.enable", "true")
+                      put("mail.imaps.connectiontimeout", "12000")
+                      put("mail.imaps.timeout", "15000")
+                  }
+                  val session = Session.getInstance(props)
+                  val store = session.getStore("imaps")
+                  store.connect(account.imapHost, account.imapPort, account.email, account.password)
+                  return store
+              }
+
+              private fun resolveFolder(store: Store, target: MailFolder): Folder? {
+                  for (candidate in target.imapKeywords) {
+                      val f = store.getFolder(candidate)
+                      if (f != null && f.exists()) return f
+                  }
+                  val allFolders = store.defaultFolder.list("*")
+                  return allFolders.firstOrNull { folder ->
+                      target.imapKeywords.any { key ->
+                          folder.fullName.endsWith(key, ignoreCase = true)
+                      }
+                  }
+              }
+
+              suspend fun testConnection(account: EmailAccount): Result<Unit> = withContext(Dispatchers.IO) {
+                  runCatching {
+                      val store = createImapStore(account)
+                      store.close()
+                  }
+              }
+
+              suspend fun fetchMessages(
+                  account: EmailAccount,
+                  targetFolder: MailFolder,
+                  limit: Int = 35
+              ): Result<List<EmailMessage>> = withContext(Dispatchers.IO) {
+                  runCatching {
+                      val store = createImapStore(account)
+                      val folder = resolveFolder(store, targetFolder)
+                          ?: throw IllegalStateException("Folder ${targetFolder.label} not found on server")
+                      folder.open(Folder.READ_ONLY)
+
+                      val total = folder.messageCount
+                      if (total == 0) {
+                          folder.close(false)
+                          store.close()
+                          return@runCatching emptyList()
+                      }
+
+                      val start = maxOf(1, total - limit + 1)
+                      val rawMessages = folder.getMessages(start, total)
+                      val uidFolder = folder as? UIDFolder
+                      val formatter = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+
+                      val parsed = rawMessages.reversed().map { msg ->
+                          val fromAddr = (msg.from?.firstOrNull() as? InternetAddress)
+                          val senderName = fromAddr?.personal?.takeIf { it.isNotBlank() }
+                              ?: fromAddr?.address?.substringBefore("@")
+                              ?: "Unknown"
+                          val senderEmail = fromAddr?.address ?: ""
+                          val sentDate = msg.sentDate ?: msg.receivedDate ?: Date()
+                          val (plain, html) = extractContent(msg)
+                          val cleanSnippet = plain.replace(Regex("\\s+"), " ").trim().take(180)
+                              .ifEmpty { "No preview available" }
+
+                          EmailMessage(
+                              uid = uidFolder?.getUID(msg) ?: msg.messageNumber.toLong(),
+                              messageNumber = msg.messageNumber,
+                              senderName = senderName,
+                              senderEmail = senderEmail,
+                              subject = msg.subject?.takeIf { it.isNotBlank() } ?: "(No Subject)",
+                              snippet = cleanSnippet,
+                              bodyText = plain.ifEmpty { "Empty message body" },
+                              bodyHtml = html,
+                              dateFormatted = formatter.format(sentDate),
+                              timestamp = sentDate.time,
+                              isRead = msg.flags.contains(Flags.Flag.SEEN),
+                              isStarred = msg.flags.contains(Flags.Flag.FLAGGED),
+                              folder = targetFolder
+                          )
+                      }
+
+                      folder.close(false)
+                      store.close()
+                      parsed
+                  }
+              }
+
+              suspend fun applyMessageAction(
+                  account: EmailAccount,
+                  email: EmailMessage,
+                  action: SwipeAction
+              ): Resu
