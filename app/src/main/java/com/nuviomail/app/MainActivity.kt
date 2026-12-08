@@ -167,7 +167,7 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                 source: NestedScrollSource
             ): Offset {
                 if (state.config.pullToRefreshEnabled && !state.isRefreshing &&
-                    source == NestedScrollSource.UserInput && available.y > 0f
+                    source == NestedScrollSource.Drag && available.y > 0f
                 ) {
                     pullDragPx = (pullDragPx + available.y * 0.55f).coerceAtMost(pullThresholdPx * 1.45f)
                     val step = ((pullDragPx / pullThresholdPx) * 3).toInt()
@@ -628,7 +628,7 @@ private fun EmailReaderScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -665,7 +665,7 @@ private fun EmailReaderScreen(
                 }
 
                 IconButton(onClick = onReply) {
-                    Icon(Icons.AutoMirrored.rounded.Reply, contentDescription = "Reply", tint = GlassCyanRim)
+                    Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = "Reply", tint = GlassCyanRim)
                 }
             }
         }

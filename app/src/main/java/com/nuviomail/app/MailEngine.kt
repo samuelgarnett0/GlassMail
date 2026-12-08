@@ -181,7 +181,7 @@ class MailEngine(private val repository: StorageRepository) {
         }
         val htmlBody = contentAccumulator.htmlBuilder.toString().trim().takeIf { it.isNotBlank() }
         val snippet = plainText
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
             .take(160)
 
@@ -240,8 +240,7 @@ class MailEngine(private val repository: StorageRepository) {
             part.isMimeType("text/plain") && !Part.ATTACHMENT.equals(part.disposition, ignoreCase = true) -> {
                 val text = part.content?.toString().orEmpty()
                 if (text.isNotBlank()) {
-                    if (acc.plainBuilder.isNotEmpty()) acc.plainBuilder.append("
-")
+                    if (acc.plainBuilder.isNotEmpty()) acc.plainBuilder.append("\n")
                     acc.plainBuilder.append(text)
                 }
             }
@@ -249,8 +248,7 @@ class MailEngine(private val repository: StorageRepository) {
             part.isMimeType("text/html") && !Part.ATTACHMENT.equals(part.disposition, ignoreCase = true) -> {
                 val html = part.content?.toString().orEmpty()
                 if (html.isNotBlank()) {
-                    if (acc.htmlBuilder.isNotEmpty()) acc.htmlBuilder.append("
-")
+                    if (acc.htmlBuilder.isNotEmpty()) acc.htmlBuilder.append("\n")
                     acc.htmlBuilder.append(html)
                 }
             }
@@ -299,19 +297,18 @@ class MailEngine(private val repository: StorageRepository) {
     private fun parseUnsubscribeHeaders(mimeMessage: MimeMessage): Pair<String?, String?> {
         val headers = mimeMessage.getHeader("List-Unsubscribe") ?: return null to null
         val combined = headers.joinToString(", ")
-        val urlMatch = Regex("<(https?://[^>]+)>").find(combined)
-        val mailtoMatch = Regex("<(mailto:[^>]+)>").find(combined)
+        val urlMatch = Regex("""<(https?://[^>]+)>""").find(combined)
+        val mailtoMatch = Regex("""<(mailto:[^>]+)>""").find(combined)
         return urlMatch?.groupValues?.getOrNull(1) to mailtoMatch?.groupValues?.getOrNull(1)
     }
 
     fun extractKeyInfo(subject: String, body: String, senderName: String): List<ExtractedKeyInfo> {
         val results = mutableListOf<ExtractedKeyInfo>()
-        val combined = "$subject
-$body"
+        val combined = "$subject\n$body"
 
         // 1. Verification / OTP / 2FA codes
         val otpRegex = Regex(
-            pattern = "(?i)(?:verification|security|login|one[- ]time|2fa|otp|passcode|confirm(?:ation)?)[^\n]{0,45}?\b(\d{4,8})\b|\b(\d{6})\b(?=[^\n]{0,35}?(?:code|otp|verify|pin))"
+            pattern = """(?i)(?:verification|security|login|one[- ]time|2fa|otp|passcode|confirm(?:ation)?)[^\n]{0,45}?\b(\d{4,8})\b|\b(\d{6})\b(?=[^\n]{0,35}?(?:code|otp|verify|pin))"""
         )
         otpRegex.find(combined)?.let { match ->
             val code = match.groupValues[1].ifBlank { match.groupValues[2] }
@@ -329,10 +326,10 @@ $body"
 
         // 2. Parcel Tracking Numbers (Royal Mail, UPS, Amazon, Evri/DPD/DHL)
         val trackingPatterns = listOf(
-            "Royal Mail" to Regex("\b([A-Z]{2}\d{9}GB)\b"),
-            "UPS" to Regex("\b(1Z[0-9A-Z]{16})\b"),
-            "Amazon Logistics" to Regex("\b(TBA\d{12,15})\b"),
-            "Parcel Tracking" to Regex("(?i)(?:tracking(?:\s+(?:number|code|id|ref))?[:\s#]+)([A-Z0-9]{10,24})\b")
+            "Royal Mail" to Regex("""\b([A-Z]{2}\d{9}GB)\b"""),
+            "UPS" to Regex("""\b(1Z[0-9A-Z]{16})\b"""),
+            "Amazon Logistics" to Regex("""\b(TBA\d{12,15})\b"""),
+            "Parcel Tracking" to Regex("""(?i)(?:tracking(?:\s+(?:number|code|id|ref))?[:\s#]+)([A-Z0-9]{10,24})\b""")
         )
         for ((carrier, regex) in trackingPatterns) {
             val m = regex.find(combined)
@@ -351,7 +348,7 @@ $body"
 
         // 3. Payment Amounts
         val paymentRegex = Regex(
-            "(?i)(?:total|amount|paid|charged|payment|receipt|invoice|direct debit)[^\n£$€]{0,30}([£$€]\s?\d{1,3}(?:,\d{3})*(?:\.\d{2}))"
+            """(?i)(?:total|amount|paid|charged|payment|receipt|invoice|direct debit)[^\n£$€]{0,30}([£$€]\s?\d{1,3}(?:,\d{3})*(?:\.\d{2}))"""
         )
         paymentRegex.find(combined)?.let { match ->
             val amount = match.groupValues[1].replace(" ", "")
@@ -367,7 +364,7 @@ $body"
 
         // 4. Booking References
         val bookingRegex = Regex(
-            "(?i)(?:booking|reservation|itinerary|pnr|confirmation)\s*(?:ref(?:erence)?|code|no\.?|number|#)[:\s#-]+([A-Z0-9]{5,12})\b"
+            """(?i)(?:booking|reservation|itinerary|pnr|confirmation)\s*(?:ref(?:erence)?|code|no\.?|number|#)[:\s#-]+([A-Z0-9]{5,12})\b"""
         )
         bookingRegex.find(combined)?.let { match ->
             results.add(
@@ -494,14 +491,14 @@ $body"
         runCatching { MimeUtility.decodeText(raw) }.getOrDefault(raw)
 
     private fun stripHtmlTags(html: String): String =
-        html.replace(Regex("<style[^>]*>[\s\S]*?</style>", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("<script[^>]*>[\s\S]*?</script>", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("<[^>]+>"), " ")
+        html.replace(Regex("""<style[^>]*>[\s\S]*?</style>""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""<script[^>]*>[\s\S]*?</script>""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""<[^>]+>"""), " ")
             .replace("&nbsp;", " ")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
 
     private fun readStreamBytes(input: InputStream): ByteArray {

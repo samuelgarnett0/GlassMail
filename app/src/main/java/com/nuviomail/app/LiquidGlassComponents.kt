@@ -119,7 +119,7 @@ fun folderIcon(folder: MailFolder): ImageVector = when (folder) {
     MailFolder.INBOX -> Icons.Rounded.Inbox
     MailFolder.CATCH_UP -> Icons.Rounded.AutoAwesome
     MailFolder.STARRED -> Icons.Rounded.Star
-    MailFolder.SENT -> Icons.AutoMirrored.rounded.Send
+    MailFolder.SENT -> Icons.AutoMirrored.Rounded.Send
     MailFolder.DRAFTS -> Icons.Rounded.Drafts
     MailFolder.ARCHIVE -> Icons.Rounded.Archive
     MailFolder.SPAM -> Icons.Rounded.ReportGmailerrorred
@@ -1053,7 +1053,7 @@ fun LiquidGlassStudioSheet(
                                                     }
                                                 }
                                             ) {
-                                                Icon(Icons.AutoMirrored.rounded.KeyboardArrowLeft, contentDescription = "Move Left", tint = Color.White)
+                                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Move Left", tint = Color.White)
                                             }
                                             IconButton(
                                                 enabled = idx < ordered.lastIndex,
@@ -1066,7 +1066,7 @@ fun LiquidGlassStudioSheet(
                                                     }
                                                 }
                                             ) {
-                                                Icon(Icons.AutoMirrored.rounded.KeyboardArrowRight, contentDescription = "Move Right", tint = Color.White)
+                                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Move Right", tint = Color.White)
                                             }
                                         }
                                     }
@@ -1270,7 +1270,7 @@ private fun CategoryRuleEditor(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = ""${r.senderOrKeywordPattern}" → ${r.targetFolder.displayName}",
+                    text = "\"${r.senderOrKeywordPattern}\" → ${r.targetFolder.displayName}",
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 12.sp
                 )
