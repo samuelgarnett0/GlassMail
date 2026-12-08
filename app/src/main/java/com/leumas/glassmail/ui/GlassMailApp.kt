@@ -152,43 +152,91 @@ fun GlassMailApp(vm: MailViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.clickable { avatarMenuOpen = !avatarMenuOpen }
                         ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "GM",
-                                color = accentColor,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Black
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "GM",
+                                    color = accentColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = if (vm.currentDestination == MailDestination.INBOX && vm.selectedCategory != MailCategory.ALL) {
+                                        "Inbox • ${vm.selectedCategory.label}"
+                                    } else {
+                                        vm.currentDestination.label
+                                    },
+                                    color = Color.White,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = vm.syncStatusText.ifBlank {
+                                        vm.accounts.firstOrNull { it.id == vm.activeAccountId }?.email
+                                            ?: "Tap to connect Gmail or Outlook"
+                                    },
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
                         }
-                        Column {
-                            Text(
-                                text = if (vm.currentDestination == MailDestination.INBOX && vm.selectedCategory != MailCategory.ALL) {
-                                    "Inbox • ${vm.selectedCategory.label}"
-                                } else {
-                                    vm.currentDestination.label
+
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = avatarMenuOpen,
+                            onDismissRequest = { avatarMenuOpen = false },
+                            containerColor = Color(0xFF0E1A26)
+                        ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Accounts & Add Account", color = Color.White) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.PersonAdd,
+                                        contentDescription = null,
+                                        tint = accentColor
+                                    )
                                 },
-                                color = Color.White,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold
+                                onClick = {
+                                    avatarMenuOpen = false
+                                    vm.showAccountSheet = true
+                                }
                             )
-                            Text(
-                                text = vm.syncStatusText.ifBlank {
-                                    vm.accounts.firstOrNull { it.id == vm.activeAccountId }?.email
-                                        ?: "Tap to connect Gmail or Outlook"
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Sync & Storage", color = Color.White) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.CloudSync,
+                                        contentDescription = null,
+                                        tint = accentColor
+                                    )
                                 },
-                                color = TextSecondary,
-                                fontSize = 11.sp
+                                onClick = {
+                                    avatarMenuOpen = false
+                                    vm.showSyncStorageSheet = true
+                                }
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Settings", color = Color.White) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Settings,
+                                        contentDescription = null,
+                                        tint = accentColor
+                                    )
+                                },
+                                onClick = {
+                                    avatarMenuOpen = false
+                                    vm.showSettingsSheet = true
+                                }
                             )
                         }
                     }
-
-
                 }
 
                 AnimatedVisibility(visible = searchExpanded) {
