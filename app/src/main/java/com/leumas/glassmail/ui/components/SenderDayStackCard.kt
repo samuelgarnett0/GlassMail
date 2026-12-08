@@ -39,6 +39,7 @@ import coil.compose.AsyncImage
 import com.leumas.glassmail.data.remote.SenderLogoLookup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
