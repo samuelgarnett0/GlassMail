@@ -27,7 +27,6 @@ import java.net.URL
 import java.util.ArrayDeque
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sqrt
 
 class MailViewModel(application: Application) : AndroidViewModel(application) {
@@ -45,44 +44,39 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun bootstrapFromOfflineStorage() {
-        val config = repository.loadConfig()
-        val accounts = repository.loadAccounts()
-        val activeId = repository.getActiveAccountId()
-        val activeAccount = accounts.firstOrNull { it.id == activeId } ?: accounts.firstOrNull()
+        runCatching {
+            val config = repository.loadConfig()
+            val accounts = repository.loadAccounts()
+            val activeId = repository.getActiveAccountId()
+            val activeAccount = accounts.firstOrNull { it.id == activeId } ?: accounts.firstOrNull()
 
-        if (activeAccount != null) {
-            val (cachedMsgs, totalCount) = repository.loadCachedMessages(activeAccount.id, MailFolder.INBOX)
-            val processed = applyCategoryRules(cachedMsgs, config)
-            _uiState.update {
-                it.copy(
-                    config = config,
-                    accounts = accounts,
-                    activeAccount = activeAccount,
-                    messages = processed,
-                    catchUpMessages = buildCatchUpList(processed),
-                    currentImapOffset = processed.size,
-                    hasMoreOlderEmails = totalCount > processed.size
-                )
-            }
-            refreshCurrentFolder(silent = true)
-        } else {
-            _uiState.update {
-                it.copy(
-                    config = config,
-                    accounts = emptyList(),
-                    activeAccount = null
-                )
+            if (activeAccount != null) {
+                val (cachedMsgs, totalCount) = repository.loadCachedMessages(activeAccount.id, MailFolder.INBOX)
+                val processed = applyCategoryRules(cachedMsgs, config)
+                _uiState.update {
+                    it.copy(
+                        config = config,
+                        accounts = accounts,
+                        activeAccount = activeAccount,
+                        messages = processed,
+                        catchUpMessages = buildCatchUpList(processed),
+                        currentImapOffset = processed.size,
+                        hasMoreOlderEmails = totalCount > processed.size
+                    )
+                }
+                refreshCurrentFolder(silent = true)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        config = config,
+                        accounts = emptyList(),
+                        activeAccount = null
+                    )
+                }
             }
         }
     }
 
-    // --- Smart Background Removal & Brand Color Extraction ---
-
-    /**
-     * Inspects corner and border pixels of downloaded brand icons (e.g. Monzo, Zilch, PayPal, Amazon),
-     * runs a border flood-fill with 1px anti-aliased edge feathering to strip white or solid-square
-     * surrounds, and returns a clean transparent Bitmap.
-     */
     fun removeSolidBackgroundSmart(source: Bitmap): Bitmap {
         val w = source.width
         val h = source.height
@@ -92,7 +86,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         val pixels = IntArray(w * h)
         argbBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        // Sample 4 corners + midpoints of each edge to find dominant solid surround color
         val sampleCoords = listOf(
             0 to 0, (w - 1) to 0, 0 to (h - 1), (w - 1) to (h - 1),
             (w / 2) to 0, (w / 2) to (h - 1), 0 to (h / 2), (w - 1) to (h / 2)
@@ -102,17 +95,14 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             val c = pixels[y * w + x]
             if (Color.alpha(c) > 220) c else null
         }
-        // Already transparent around borders
         if (opaqueSamples.size < 5) return argbBitmap
 
-        // Pick reference border color (most consistent corner color)
         val refColor = opaqueSamples.maxByOrNull { candidate ->
             opaqueSamples.count { colorDistance(candidate, it) < 22f }
         } ?: return argbBitmap
 
         val matchingCorners = opaqueSamples.count { colorDistance(refColor, it) < 28f }
         if (matchingCorners < 5) {
-            // Border isn't a uniform solid square (e.g. full-bleed circular/rounded icon)
             return argbBitmap
         }
 
@@ -155,7 +145,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 1px anti-aliased edge feathering on foreground pixels touching removed background
         val featherMaxDist = 68f
         for (y in 1 until (h - 1)) {
             for (x in 1 until (w - 1)) {
@@ -195,7 +184,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
                 Color.colorToHSV(px, hsv)
                 val saturation = hsv[1]
                 val value = hsv[2]
-                // Penalize near-white and near-black pixels
                 if (value < 0.18f || (saturation < 0.15f && value > 0.85f)) continue
                 val score = saturation * 1.4f + (1f - abs(value - 0.65f))
                 if (score > bestScore) {
@@ -267,8 +255,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
-    // --- Rich HTML Email Preparation (Resolving cid: Inline Images in DOM Order) ---
-
     fun buildRenderableHtml(message: EmailMessage): String {
         var html = message.htmlBody ?: "<pre style='white-space:pre-wrap;font-family:sans-serif;'>${
             message.plainBody.replace("<", "&lt;").replace(">", "&gt;")
@@ -276,8 +262,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
 
         for (inline in message.inlineImages) {
             val dataUri = "data:${inline.mimeType};base64,${inline.base64Data}"
-            html = html
-                .replace("cid:${inline.contentId}", dataUri, ignoreCase = true)
+            html = html.replace("cid:${inline.contentId}", dataUri, ignoreCase = true)
         }
 
         val wrapperCss = """
@@ -314,8 +299,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width, initial-scale=1.0'>$wrapperCss</head><body>$html</body></html>"
         }
     }
-
-    // --- Sync & Pagination ---
 
     fun refreshCurrentFolder(silent: Boolean = false) {
         val account = _uiState.value.activeAccount ?: return
@@ -394,8 +377,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- User Identity Pill & Account Management ---
-
     fun cycleAccount(direction: Int) {
         val accounts = _uiState.value.accounts
         if (accounts.size <= 1) return
@@ -407,9 +388,11 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectAccount(account: MailAccount) {
-        repository.setActiveAccountId(account.id)
+        runCatching { repository.setActiveAccountId(account.id) }
         val folder = _uiState.value.activeFolder
-        val (cached, total) = repository.loadCachedMessages(account.id, folder)
+        val (cached, total) = runCatching {
+            repository.loadCachedMessages(account.id, folder)
+        }.getOrDefault(emptyList<EmailMessage>() to 0)
         val processed = applyCategoryRules(cached, _uiState.value.config)
         _uiState.update {
             it.copy(
@@ -425,19 +408,37 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addOrUpdateAccount(account: MailAccount) {
-        val current = _uiState.value.accounts.toMutableList()
-        val existingIdx = current.indexOfFirst { it.id == account.id }
-        if (existingIdx >= 0) {
-            current[existingIdx] = account
-        } else {
-            current.add(account)
+        viewModelScope.launch {
+            runCatching {
+                val current = _uiState.value.accounts.toMutableList()
+                val existingIdx = current.indexOfFirst {
+                    it.id == account.id || it.email.equals(account.email, ignoreCase = true)
+                }
+                if (existingIdx >= 0) {
+                    current[existingIdx] = account
+                } else {
+                    current.add(account)
+                }
+                withContext(Dispatchers.IO) {
+                    repository.saveAccounts(current)
+                    repository.setActiveAccountId(account.id)
+                }
+                _uiState.update {
+                    it.copy(
+                        accounts = current,
+                        activeAccount = account,
+                        isStudioOpen = false,
+                        statusBannerMessage = "Connected ${account.email}"
+                    )
+                }
+                refreshCurrentFolder(silent = false)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(statusBannerMessage = "Account save failed: ${err.localizedMessage ?: "Error"}")
+                }
+            }
         }
-        repository.saveAccounts(current)
-        _uiState.update { it.copy(accounts = current) }
-        selectAccount(account)
     }
-
-    // --- Folder, Filter, Search, Reader & Actions ---
 
     fun selectFolder(folder: MailFolder) {
         val account = _uiState.value.activeAccount ?: return
@@ -552,12 +553,14 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun copyKeyInfoToClipboard(info: ExtractedKeyInfo) {
-        val ctx = getApplication<Application>()
-        val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(info.label, info.value))
-        triggerHapticTick(0.65f)
-        playGlassSound(GlassSoundType.COPY_CHIME)
-        _uiState.update { it.copy(statusBannerMessage = "Copied ${info.label}: ${info.value}") }
+        runCatching {
+            val ctx = getApplication<Application>()
+            val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(info.label, info.value))
+            triggerHapticTick(0.65f)
+            playGlassSound(GlassSoundType.COPY_CHIME)
+            _uiState.update { it.copy(statusBannerMessage = "Copied ${info.label}: ${info.value}") }
+        }
     }
 
     fun sendEmail(to: String, subject: String, body: String) {
@@ -581,8 +584,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-
-    // --- Liquid Glass Studio & Customization ---
 
     fun openStudio(initialTab: Int = 0) {
         _uiState.update { it.copy(isStudioOpen = true, studioInitialTab = initialTab) }
@@ -617,8 +618,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadCachedLogoBitmap(path: String?): Bitmap? = repository.loadLogoBitmap(path)
-
-    // --- Filtering & Rule Helpers ---
 
     fun getFilteredMessages(): List<EmailMessage> {
         val state = _uiState.value
@@ -665,8 +664,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Haptic & Audio Feedback ---
-
     enum class GlassSoundType {
         PULL_TICK,
         REFRESH_DONE,
@@ -676,24 +673,26 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun triggerHapticTick(multiplier: Float = 1f) {
-        val intensity = (_uiState.value.config.vibrationIntensity * multiplier).coerceIn(0f, 1f)
-        if (intensity <= 0.02f) return
-        val ctx = getApplication<Application>()
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val mgr = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-            mgr?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } ?: return
+        runCatching {
+            val intensity = (_uiState.value.config.vibrationIntensity * multiplier).coerceIn(0f, 1f)
+            if (intensity <= 0.02f) return
+            val ctx = getApplication<Application>()
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val mgr = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                mgr?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            } ?: return
 
-        val amplitude = (intensity * 255).toInt().coerceIn(1, 255)
-        val durationMs = (12 + intensity * 18).toLong()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(durationMs)
+            val amplitude = (intensity * 255).toInt().coerceIn(1, 255)
+            val durationMs = (12 + intensity * 18).toLong()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(durationMs)
+            }
         }
     }
 

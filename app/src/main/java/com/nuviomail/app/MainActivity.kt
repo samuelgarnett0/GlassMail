@@ -66,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -144,7 +145,6 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
     ) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // Auto-hide bottom pill on scroll down, reveal on scroll up
                 if (state.config.autoHideBottomPill) {
                     if (available.y < -8f) isBottomPillVisible = false
                     else if (available.y > 8f) isBottomPillVisible = true
@@ -152,7 +152,6 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                     isBottomPillVisible = true
                 }
 
-                // Consume upward drag while pull-to-refresh banner is stretched
                 if (state.config.pullToRefreshEnabled && pullDragPx > 0f && available.y < 0f) {
                     val consumedY = available.y.coerceAtLeast(-pullDragPx)
                     pullDragPx += consumedY
@@ -235,7 +234,6 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                     .fillMaxSize()
                     .statusBarsPadding()
             ) {
-                // Top Bar with Customizable Alignment & User Identity Pill
                 NuvioTopBar(
                     state = state,
                     onTapUserPill = { viewModel.openStudio(initialTab = 0) },
@@ -245,7 +243,6 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                     onOpenStudio = { viewModel.openStudio(initialTab = 1) }
                 )
 
-                // Status / Offline / Clipboard Banner
                 state.statusBannerMessage?.let { banner ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -267,7 +264,6 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                     }
                 }
 
-                // Top or Expanded Search Bar
                 if (state.config.searchPlacement == SearchPlacement.TOP || state.isSearchExpanded) {
                     GlassSearchInput(
                         query = state.searchQuery,
@@ -276,25 +272,42 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                     )
                 }
 
-                // Customizable Filter Chip Bar
+                // Pill-Rounded Filter Chips (CircleShape matching v0.12)
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(state.config.enabledFilterChips) { chip ->
+                        val isSelected = state.activeFilter == chip
                         FilterChip(
-                            selected = state.activeFilter == chip,
+                            selected = isSelected,
                             onClick = { viewModel.setActiveFilter(chip) },
-                            label = { Text(chip.label, fontSize = 12.sp) },
+                            label = {
+                                Text(
+                                    text = chip.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            shape = CircleShape,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = Color.White.copy(alpha = 0.24f),
+                                selectedBorderColor = GlassCyanRim,
+                                borderWidth = 1.dp,
+                                selectedBorderWidth = 1.2.dp
+                            ),
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = GlassCyanRim.copy(alpha = 0.25f),
+                                containerColor = Color(0x331E293B),
+                                labelColor = Color.White.copy(alpha = 0.85f),
+                                selectedContainerColor = GlassCyanRim.copy(alpha = 0.28f),
                                 selectedLabelColor = Color.White
                             )
                         )
                     }
                 }
 
-                // Fun Pull-Down-to-Refresh Glass Banner
                 if (state.config.pullToRefreshEnabled) {
                     PullToRefreshGlassBanner(
                         pullOffsetPx = pullDragPx,
@@ -314,9 +327,8 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 120.dp, top = 4.dp)
+                    contentPadding = PaddingValues(bottom = 126.dp, top = 4.dp)
                 ) {
-                    // Catch-Up Portrait Cards Carousel
                     if (state.activeFolder == MailFolder.INBOX && state.catchUpMessages.isNotEmpty()) {
                         item {
                             Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -390,7 +402,6 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                             )
                         }
 
-                        // Load Older Emails Pagination Footer
                         if (state.hasMoreOlderEmails) {
                             item {
                                 Box(
@@ -425,25 +436,28 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                 }
             }
 
-            // Bottom Refractive Liquid Glass Pill + Optional Bottom Search + Compose FAB
+            // Full-Width Nuvio Refractive Liquid Glass Dock + Compose FAB (v0.12 Geometry)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
+                    .navigationBarsPadding()
+                    .padding(bottom = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (state.config.searchPlacement == SearchPlacement.BOTTOM) {
                     GlassSearchInput(
                         query = state.searchQuery,
                         onQueryChange = { viewModel.updateSearchQuery(it) },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                     )
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FloatingLiquidPillBar(
                         visible = isBottomPillVisible || !state.config.autoHideBottomPill,
@@ -452,7 +466,7 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                         labelMode = state.config.pillLabelMode,
                         chromaticDispersion = state.config.chromaticDispersion,
                         onSelectFolder = { viewModel.selectFolder(it) },
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     )
 
                     FloatingActionButton(
@@ -460,11 +474,13 @@ fun NuvioMailRootScreen(viewModel: MailViewModel) {
                         containerColor = GlassCyanRim,
                         contentColor = Color.Black,
                         shape = CircleShape,
-                        modifier = Modifier
-                            .padding(end = 14.dp)
-                            .size(48.dp)
+                        modifier = Modifier.size(62.dp)
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Compose")
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Compose",
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
             }
@@ -592,8 +608,6 @@ private fun EmptyNoAccountCard(onOpenStudio: () -> Unit) {
     }
 }
 
-// --- Full Rich HTML / Plain Text Email Reader with Detailed Key-Info Top Card ---
-
 @Composable
 private fun EmailReaderScreen(
     message: EmailMessage,
@@ -619,7 +633,6 @@ private fun EmailReaderScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Reader Top Toolbar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -670,7 +683,6 @@ private fun EmailReaderScreen(
             }
         }
 
-        // Subject & Sender Header
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             Text(
                 text = message.subject,
@@ -711,7 +723,6 @@ private fun EmailReaderScreen(
             }
         }
 
-        // Suspected Spam Banner with Not Spam Override
         if (message.isSuspectedSpam) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -745,7 +756,6 @@ private fun EmailReaderScreen(
             }
         }
 
-        // Detailed Top Key-Info Extraction Card with One-Tap Copy Buttons
         if (message.keyInfoList.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -794,7 +804,6 @@ private fun EmailReaderScreen(
             }
         }
 
-        // Rich HTML WebView or Clean Plain Text Reader
         if (showPlainText) {
             Box(
                 modifier = Modifier
@@ -834,9 +843,11 @@ private fun ComposeEmailSheet(
         )
     }
     var body by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = Color(0xF50B1120),
         contentColor = Color.White
     ) {
@@ -857,6 +868,7 @@ private fun ComposeEmailSheet(
                 onValueChange = { to = it },
                 label = { Text("To") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -864,6 +876,7 @@ private fun ComposeEmailSheet(
                 onValueChange = { subject = it },
                 label = { Text("Subject") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -871,6 +884,7 @@ private fun ComposeEmailSheet(
                 onValueChange = { body = it },
                 label = { Text("Message") },
                 minLines = 5,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(

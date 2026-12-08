@@ -3,7 +3,6 @@ package com.nuviomail.app
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -51,7 +50,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Drafts
 import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ReportGmailerrorred
 import androidx.compose.material.icons.rounded.Star
@@ -61,9 +59,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -73,6 +71,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -237,8 +236,8 @@ fun UserIdentityGlassPill(
             }
             .clickable { onTapOpenStudio() }
             .padding(
-                horizontal = if (style == UserPillStyle.PIC_ONLY) 6.dp else 12.dp,
-                vertical = 6.dp
+                horizontal = if (style == UserPillStyle.PIC_ONLY) 6.dp else 14.dp,
+                vertical = 7.dp
             )
     ) {
         Row(
@@ -279,7 +278,7 @@ fun UserIdentityGlassPill(
     }
 }
 
-// --- 3. Bottom Refractive Liquid Glass Pill (Optical Canvas Refraction + Chromatic Rim + Auto-Hide) ---
+// --- 3. Full-Size Nuvio Refractive Liquid Glass Dock (v0.12 Proportions + Optical Canvas Refraction) ---
 
 @Composable
 fun FloatingLiquidPillBar(
@@ -293,15 +292,24 @@ fun FloatingLiquidPillBar(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+        enter = slideInVertically(
+            initialOffsetY = { it },
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f)
+        ) + fadeIn(),
         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         modifier = modifier
     ) {
         Box(
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .shadow(elevation = 18.dp, shape = CircleShape, ambientColor = GlassCyanRim.copy(alpha = 0.35f))
-                .clip(CircleShape)
+                .height(68.dp)
+                .shadow(
+                    elevation = 22.dp,
+                    shape = CircleShape,
+                    ambientColor = GlassCyanRim.copy(alpha = 0.35f),
+                    spotColor = GlassVioletRim.copy(alpha = 0.35f)
+                )
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center
         ) {
             // Custom Canvas Optical Glass Dome with Chromatic Rim Dispersion & Specular Meniscus
             Canvas(modifier = Modifier.matchParentSize()) {
@@ -309,32 +317,32 @@ fun FloatingLiquidPillBar(
                 val h = size.height
                 val radius = CornerRadius(h / 2f, h / 2f)
 
-                // Transparent magnified glass interior
+                // Translucent deep-glass base
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         listOf(
-                            Color(0x521E293B),
-                            Color(0x380F172A),
-                            Color(0x4A1E293B)
+                            Color(0x661E293B),
+                            Color(0x4D0F172A),
+                            Color(0x601E293B)
                         )
                     ),
                     cornerRadius = radius
                 )
 
-                // Top specular meniscus highlight
+                // Top curved specular glass meniscus highlight
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = 0.36f),
-                        0.38f to Color.White.copy(alpha = 0.05f),
+                        0.0f to Color.White.copy(alpha = 0.38f),
+                        0.42f to Color.White.copy(alpha = 0.06f),
                         1.0f to Color.Transparent
                     ),
-                    topLeft = Offset(4f, 2f),
-                    size = Size(w - 8f, h * 0.45f),
-                    cornerRadius = CornerRadius(h / 2.2f, h / 2.2f)
+                    topLeft = Offset(6f, 2f),
+                    size = Size(w - 12f, h * 0.46f),
+                    cornerRadius = CornerRadius(h / 2.1f, h / 2.1f)
                 )
 
                 // Chromatic rim dispersion (Cyan -> Pure White -> Violet light-bending edge)
-                val alphaScale = (0.45f + chromaticDispersion * 0.55f).coerceIn(0.3f, 1f)
+                val alphaScale = (0.50f + chromaticDispersion * 0.50f).coerceIn(0.35f, 1f)
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
                         listOf(
@@ -350,8 +358,10 @@ fun FloatingLiquidPillBar(
             }
 
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 folders.forEach { folder ->
@@ -362,41 +372,60 @@ fun FloatingLiquidPillBar(
                         PillLabelMode.ICONS_ONLY -> false
                     }
 
-                    Row(
+                    val lensScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0.94f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+                        label = "dockLensScale"
+                    )
+
+                    Column(
                         modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
                             .clip(CircleShape)
                             .background(
                                 if (isSelected) {
-                                    Brush.horizontalGradient(
-                                        listOf(GlassCyanRim.copy(alpha = 0.28f), GlassVioletRim.copy(alpha = 0.26f))
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            GlassCyanRim.copy(alpha = 0.30f),
+                                            GlassVioletRim.copy(alpha = 0.24f)
+                                        )
                                     )
                                 } else {
-                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
                                 }
                             )
                             .border(
-                                width = if (isSelected) 1.dp else 0.dp,
-                                color = if (isSelected) Color.White.copy(alpha = 0.45f) else Color.Transparent,
+                                width = if (isSelected) 1.2.dp else 0.dp,
+                                brush = if (isSelected) {
+                                    Brush.horizontalGradient(
+                                        listOf(GlassCyanRim.copy(alpha = 0.85f), Color.White.copy(alpha = 0.65f))
+                                    )
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                },
                                 shape = CircleShape
                             )
                             .clickable { onSelectFolder(folder) }
-                            .padding(horizontal = if (showLabel) 13.dp else 11.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = folderIcon(folder),
                             contentDescription = folder.displayName,
                             tint = if (isSelected) GlassCyanRim else Color.White.copy(alpha = 0.78f),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size((23f * lensScale).dp)
                         )
                         if (showLabel) {
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = folder.displayName,
-                                color = Color.White,
-                                fontSize = 12.sp,
+                                color = if (isSelected) GlassCyanRim else Color.White.copy(alpha = 0.88f),
+                                fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -468,7 +497,6 @@ fun EmailGlassCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Transparent Brand Logo Avatar or Glowing Initial
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -542,7 +570,6 @@ fun EmailGlassCard(
                 )
             }
 
-            // Smart Key-Info Pills, Unsubscribe Pill & Spam Override
             if (message.keyInfoList.isNotEmpty() || message.hasUnsubscribe || message.isSuspectedSpam) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -839,7 +866,7 @@ fun RichHtmlEmailWebView(
     )
 }
 
-// --- 6. Liquid Glass Studio Customization Sheet ---
+// --- 6. Liquid Glass Studio Customization Sheet (Crash-Safe BottomSheet + Pill Chips) ---
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -852,9 +879,11 @@ fun LiquidGlassStudioSheet(
 ) {
     var selectedTab by remember(state.studioInitialTab) { mutableIntStateOf(state.studioInitialTab) }
     val tabs = listOf("Accounts & Pill", "Layout & Glass", "Rules & Haptics")
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = Color(0xF50B1120),
         contentColor = Color.White
     ) {
@@ -890,20 +919,26 @@ fun LiquidGlassStudioSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(440.dp),
+                    .height(460.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
                 when (selectedTab) {
                     0 -> {
-                        // Tab 1: Account Switcher, Add Account & User Identity Pill Style/Alignment
                         item {
                             Text("Connected Accounts", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
                             Spacer(Modifier.height(6.dp))
+                            if (state.accounts.isEmpty()) {
+                                Text(
+                                    text = "No accounts connected yet. Enter your IMAP/SMTP details below.",
+                                    color = Color.White.copy(alpha = 0.68f),
+                                    fontSize = 12.sp
+                                )
+                            }
                             state.accounts.forEach { acc ->
                                 val active = acc.id == state.activeAccount?.id
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     color = if (active) GlassCyanRim.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f),
                                     border = BorderStroke(1.dp, if (active) GlassCyanRim else Color.White.copy(alpha = 0.15f)),
                                     modifier = Modifier
@@ -939,7 +974,12 @@ fun LiquidGlassStudioSheet(
                                     FilterChip(
                                         selected = state.config.userPillStyle == style,
                                         onClick = { onUpdateConfig { it.copy(userPillStyle = style) } },
-                                        label = { Text(style.label, fontSize = 12.sp) }
+                                        label = { Text(style.label, fontSize = 12.sp) },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = GlassCyanRim.copy(alpha = 0.28f),
+                                            selectedLabelColor = Color.White
+                                        )
                                     )
                                 }
                             }
@@ -952,7 +992,12 @@ fun LiquidGlassStudioSheet(
                                     FilterChip(
                                         selected = state.config.topBarAlignment == align,
                                         onClick = { onUpdateConfig { it.copy(topBarAlignment = align) } },
-                                        label = { Text(align.label, fontSize = 12.sp) }
+                                        label = { Text(align.label, fontSize = 12.sp) },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = GlassCyanRim.copy(alpha = 0.28f),
+                                            selectedLabelColor = Color.White
+                                        )
                                     )
                                 }
                             }
@@ -960,7 +1005,6 @@ fun LiquidGlassStudioSheet(
                     }
 
                     1 -> {
-                        // Tab 2: Pull-to-Refresh, Auto-Hide Bottom Pill, Logo Glow, Search & Pill Order
                         item {
                             StudioToggleRow(
                                 title = "Pull Down to Refresh",
@@ -991,7 +1035,12 @@ fun LiquidGlassStudioSheet(
                                     FilterChip(
                                         selected = state.config.pillLabelMode == mode,
                                         onClick = { onUpdateConfig { it.copy(pillLabelMode = mode) } },
-                                        label = { Text(mode.label, fontSize = 11.sp) }
+                                        label = { Text(mode.label, fontSize = 11.sp) },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = GlassCyanRim.copy(alpha = 0.28f),
+                                            selectedLabelColor = Color.White
+                                        )
                                     )
                                 }
                             }
@@ -1004,7 +1053,12 @@ fun LiquidGlassStudioSheet(
                                     FilterChip(
                                         selected = state.config.searchPlacement == place,
                                         onClick = { onUpdateConfig { it.copy(searchPlacement = place) } },
-                                        label = { Text(place.label, fontSize = 12.sp) }
+                                        label = { Text(place.label, fontSize = 12.sp) },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = GlassCyanRim.copy(alpha = 0.28f),
+                                            selectedLabelColor = Color.White
+                                        )
                                     )
                                 }
                             }
@@ -1076,7 +1130,6 @@ fun LiquidGlassStudioSheet(
                     }
 
                     2 -> {
-                        // Tab 3: Notifications, Sound Effects, Vibration Intensity & Category Redirect Rules
                         item {
                             StudioToggleRow(
                                 title = "Push Notifications",
@@ -1145,14 +1198,15 @@ private fun AddAccountMiniForm(onSaveAccount: (MailAccount) -> Unit) {
     var password by remember { mutableStateOf("") }
     var imapHost by remember { mutableStateOf("imap.gmail.com") }
     var smtpHost by remember { mutableStateOf("smtp.gmail.com") }
+    var formError by remember { mutableStateOf<String?>(null) }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = Color.White.copy(alpha = 0.05f),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("Connect IMAP / SMTP Account", fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -1161,20 +1215,23 @@ private fun AddAccountMiniForm(onSaveAccount: (MailAccount) -> Unit) {
                 onValueChange = { displayName = it },
                 label = { Text("Display Name") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = email,
-                onValueChange = { email = it },
+                onValueChange = { email = it; formError = null },
                 label = { Text("Email Address") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = password,
-                onValueChange = { password = it },
+                onValueChange = { password = it; formError = null },
                 label = { Text("App Password") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1183,6 +1240,7 @@ private fun AddAccountMiniForm(onSaveAccount: (MailAccount) -> Unit) {
                     onValueChange = { imapHost = it },
                     label = { Text("IMAP Host") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -1190,27 +1248,40 @@ private fun AddAccountMiniForm(onSaveAccount: (MailAccount) -> Unit) {
                     onValueChange = { smtpHost = it },
                     label = { Text("SMTP Host") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 )
             }
+            if (formError != null) {
+                Text(formError!!, color = DangerRedGlow, fontSize = 12.sp)
+            }
             Button(
                 onClick = {
-                    if (email.isNotBlank() && password.isNotBlank()) {
-                        onSaveAccount(
-                            MailAccount(
-                                email = email.trim(),
-                                displayName = displayName.ifBlank { email.substringBefore("@") },
-                                imapHost = imapHost.trim(),
-                                smtpHost = smtpHost.trim(),
-                                password = password
+                    val trimmedEmail = email.trim()
+                    if (trimmedEmail.isBlank() || password.isBlank()) {
+                        formError = "Please enter both your email address and App Password."
+                    } else {
+                        runCatching {
+                            onSaveAccount(
+                                MailAccount(
+                                    email = trimmedEmail,
+                                    displayName = displayName.trim().ifBlank { trimmedEmail.substringBefore("@") },
+                                    imapHost = imapHost.trim().ifBlank { "imap.gmail.com" },
+                                    smtpHost = smtpHost.trim().ifBlank { "smtp.gmail.com" },
+                                    password = password
+                                )
                             )
-                        )
-                        displayName = ""
-                        email = ""
-                        password = ""
+                            displayName = ""
+                            email = ""
+                            password = ""
+                            formError = null
+                        }.onFailure { err ->
+                            formError = "Could not save account: ${err.localizedMessage ?: "Unknown error"}"
+                        }
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = GlassCyanRim, contentColor = Color.Black),
+                shape = CircleShape,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Save & Connect", fontWeight = FontWeight.Bold)
@@ -1236,6 +1307,7 @@ private fun CategoryRuleEditor(
                 onValueChange = { pattern = it },
                 label = { Text("Sender or keyword") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1f)
             )
             TextButton(onClick = {
@@ -1258,6 +1330,7 @@ private fun CategoryRuleEditor(
                     pattern = ""
                 }
             },
+            shape = CircleShape,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Add Redirect Rule")
