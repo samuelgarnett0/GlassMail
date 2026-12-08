@@ -1,15 +1,9 @@
 package com.leumas.glassmail.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,114 +16,93 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.MarkEmailRead
-import androidx.compose.material.icons.outlined.MarkEmailUnread
-import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.leumas.glassmail.domain.SenderBrandResolver
-import com.leumas.glassmail.model.AccentPreset
-import com.leumas.glassmail.model.BackgroundPreset
 import com.leumas.glassmail.model.EmailMessage
-import com.leumas.glassmail.model.FilterDisplayStyle
-import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
-import com.leumas.glassmail.model.PillScrollStyle
 import com.leumas.glassmail.model.QuickFilter
 import com.leumas.glassmail.model.SwipeSecondaryAction
 import com.leumas.glassmail.ui.components.CrumpleToBinOverlay
 import com.leumas.glassmail.ui.components.GlassBottomBar
 import com.leumas.glassmail.ui.components.SenderDayStackCard
 import com.leumas.glassmail.ui.components.opticalGlass
+import com.leumas.glassmail.ui.theme.GlassDarkBgBottom
+import com.leumas.glassmail.ui.theme.GlassDarkBgTop
 import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.ui.theme.TextSecondary
+import com.leumas.glassmail.ui.theme.TextTertiary
 import com.leumas.glassmail.viewmodel.MailViewModel
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GlassMailApp(vm: MailViewModel = viewModel()) {
-    val gridState = rememberLazyGridState()
-    val customization = vm.customization
-    val accentColor = Color(customization.accentHex)
-    val bgColor = Color(customization.backgroundHex)
-    val cardShape = RoundedCornerShape(customization.cornerRadiusDp.dp)
-
-    val isScrolledDown by remember {
-        derivedStateOf {
-            gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 40
-        }
-    }
-
-    val showFiltersRow = if (customization.autoHideFiltersOnScroll) {
-        vm.filtersManuallyVisible && !isScrolledDown
-    } else {
-        vm.filtersManuallyVisible
-    }
-
+fun GlassMailApp(
+    vm: MailViewModel = viewModel()
+) {
+    val accentColor = Color(vm.customization.accentColorHex)
     val stacks = vm.filteredSenderDayStacks()
-    val catchUpItems = remember(vm.emails) { vm.quickCatchUpEmails() }
+    val catchUpEmails = vm.quickCatchUpEmails()
 
-    BoxWithConstraints(
+    val showFiltersRow = vm.filtersManuallyVisible ||
+        vm.activeFilter != null ||
+        vm.searchQuery.isNotBlank()
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgColor)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(GlassDarkBgTop, GlassDarkBgBottom)
+                )
+            )
     ) {
-        val isTwoColumn = maxWidth >= 600.dp || customization.forceTwoColumnCards
-        val columnCount = if (isTwoColumn) 2 else 1
-
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
@@ -137,77 +110,325 @@ fun GlassMailApp(vm: MailViewModel = viewModel()) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .opticalGlass(
-                                    shape = CircleShape,
-                                    baseColor = Color(0xFF0E1924),
-                                    glassOpacity = customization.glassOpacity,
-                                    refractionEnabled = customization.refractionEnabled,
-                                    accentColor = accentColor
-                                )
-                                .clickable { vm.openProfileSheet() }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .background(accentColor.copy(alpha = 0.24f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = vm.activeAccount.label.firstOrNull()?.uppercase() ?: "G",
-                                    color = accentColor,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = if (vm.currentDestination == MailDestination.INBOX && vm.selectedCategory != MailCategory.ALL) {
-                                    "${vm.activeAccount.label} · ${vm.selectedCategory.label}"
-                                } else {
-                                    vm.activeAccount.label
-                                },
-                                color = TextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Profile & accounts",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        TopCircleButton(
-                            icon = Icons.Rounded.FilterList,
-                            contentDescription = "Toggle filters",
-                            isActive = showFiltersRow || vm.activeFilter != null,
-                            refractionEnabled = customization.refractionEnabled,
-                            accentColor = accentColor,
-                            onClick = { vm.toggleFiltersBarVisibility() }
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
+                    // Floating Liquid Glass Top Search + Filter + Account Pill
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .opticalGlass(
-                                shape = cardShape,
+                                shape = RoundedCornerShape(28.dp),
                                 baseColor = Color(0xFF0E1924),
+                                glassOpacity = vm.customization.glassOpacity,
+                                refractionEnabled = vm.customization.refractionEnabled,
+                                glowIntensity = vm.customization.glowIntensity,
+                                accentColor = accentColor
+                            )
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search mail",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        TextField(
+                            value = vm.searchQuery,
+                            onValueChange = { vm.updateSearch(it) },
+                            placeholder = {
+                                Text(
+                                    text = "Search in ${vm.currentDestination.label}",
+                                    color = TextTertiary,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = true,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                cursorColor = accentColor
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        if (vm.searchQuery.isNotBlank()) {
+                            IconButton(onClick = { vm.updateSearch("") }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear search",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = { vm.toggleFiltersBarVisibility() }) {
+                            Icon(
+                                imageVector = Icons.Outlined.FilterList,
+                                contentDescription = "Toggle filters",
+                                tint = if (showFiltersRow) accentColor else TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = 0.22f))
+                                .clickable { vm.openProfileSheet() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = vm.activeAccount.email.firstOrNull()?.uppercase() ?: "G",
+                                color = accentColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+
+                    // Expandable Quick Filters Row
+                    if (showFiltersRow) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp)
+                        ) {
+                            items(QuickFilter.entries) { filter ->
+                                val selected = vm.activeFilter == filter
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { vm.toggleFilter(filter) },
+                                    label = {
+                                        Text(
+                                            text = filter.label,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+                GlassBottomBar(
+                    currentDestination = vm.currentDestination,
+                    selectedCategory = vm.selectedCategory,
+                    customization = vm.customization,
+                    accentColor = accentColor,
+                    binLidBounceTrigger = vm.binLidBounceTrigger,
+                    onSelectDestination = { vm.selectDestination(it) },
+                    onSelectCategory = { vm.selectCategory(it) },
+                    onBinPositioned = { vm.binIconCenterInRoot = it },
+                    onComposeClick = { vm.openCompose() }
+                )
+            }
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Quick Catch-Up Shelf on Inbox
+                if (vm.currentDestination == MailDestination.INBOX &&
+                    vm.searchQuery.isBlank() &&
+                    vm.activeFilter == null &&
+                    catchUpEmails.isNotEmpty()
+                ) {
+                    item(key = "quick_catch_up") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .opticalGlass(
+                                    shape = RoundedCornerShape(vm.customization.cornerRadiusDp.dp),
+                                    baseColor = Color(0xFF0E1B27),
+                                    glassOpacity = vm.customization.glassOpacity,
+                                    refractionEnabled = vm.customization.refractionEnabled,
+                                    glowIntensity = vm.customization.glowIntensity,
+                                    accentColor = accentColor
+                                )
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "QUICK CATCH-UP",
+                                    color = accentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(catchUpEmails, key = { it.id }) { email ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(210.dp)
+                                            .opticalGlass(
+                                                shape = RoundedCornerShape(18.dp),
+                                                baseColor = Color(0xFF142434),
+                                                glassOpacity = 0.88f,
+                                                refractionEnabled = vm.customization.refractionEnabled,
+                                                glowIntensity = vm.customization.glowIntensity,
+                                                accentColor = accentColor
+                                            )
+                                            .clickable { vm.openEmailFullView(email) }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = email.senderName,
+                                            color = accentColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = email.subject,
+                                            color = TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = email.preview,
+                                            color = TextSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (stacks.isEmpty()) {
+                    item(key = "empty_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Nothing in ${vm.currentDestination.label}",
+                                color = TextSecondary,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                } else {
+                    items(stacks, key = { it.senderKey }) { stack ->
+                        SenderDayStackCard(
+                            stack = stack,
+                            customization = vm.customization,
+                            accentColor = accentColor,
+                            onTapEmailFull = { vm.openEmailFullView(it) },
+                            onLongPressEmailSummary = { vm.openEmailQuickSummary(it) },
+                            onToggleStar = { vm.toggleStar(it) },
+                            onSwipeDeleteWithCenter = { email, center ->
+                                vm.startCrumpleToBin(email, center)
+                            },
+                            onSwipeSecondary = { vm.triggerSecondaryAction(it) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Crumple-to-Bin Flight Overlay
+        vm.activeCrumpleAnimation?.let { anim ->
+            CrumpleToBinOverlay(
+                email = anim.email,
+                startCenter = anim.startCenter,
+                targetBinCenter = anim.targetBinCenter,
+                accentColor = accentColor,
+                onArrivedAtBin = { vm.onCrumpleArrivedAtBin() }
+            )
+        }
+
+        // Tap Email -> Full Message View Sheet
+        vm.selectedEmailForFullView?.let { email ->
+            FullEmailViewSheet(
+                email = email,
+                accentColor = accentColor,
+                onToggleStar = { vm.toggleStar(email) },
+                onDismiss = { vm.closeEmailFullView() }
+            )
+        }
+
+        // Long-Press Email -> Quick Summary Sheet
+        vm.selectedEmailForQuickSummary?.let { email ->
+            QuickSummarySheet(
+                email = email,
+                accentColor = accentColor,
+                onOpenFull = { vm.openEmailFullView(email) },
+                onDismiss = { vm.closeEmailQuickSummary() }
+            )
+        }
+
+        // Profile & Account Sign-In Sheet (Email + Password)
+        if (vm.showProfileSheet) {
+            AccountSignInSheet(
+                vm = vm,
+                accentColor = accentColor,
+                onDismiss = { vm.closeProfileSheet() }
+            )
+        }
+
+        // Liquid Glass Customization Settings Sheet
+        if (vm.showSettingsSheet) {
+            GlassSettingsSheet(
+                vm = vm,
+                accentColor = accentColor,
+                onDismiss = { vm.closeSettingsSheet() }
+            )
+        }
+
+        // Compose Email Sheet
+        if (vm.showComposeSheet) {
+            ComposeEmailSheet(
+                accentColor = accentColor,
+                onSend = { to, subject, body -> vm.sendNewEmail(to, subject, body) },
+                onDismiss = { vm.closeCompose() }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@CColor(0xFF0E1924),
                                 glassOpacity = customization.glassOpacity,
                                 refractionEnabled = customization.refractionEnabled,
                                 accentColor = accentColor
