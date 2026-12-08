@@ -27,7 +27,7 @@ data class CrumpleBinAnimationState(
 
 class MailViewModel : ViewModel() {
 
-    var accounts: List<MailAccount> by mutableStateOf(
+    private val _accountsState = mutableStateOf<List<MailAccount>>(
         listOf(
             MailAccount(
                 id = "acc_google_1",
@@ -37,16 +37,17 @@ class MailViewModel : ViewModel() {
             )
         )
     )
-        private set
+    val accounts: List<MailAccount> get() = _accountsState.value
 
-    var activeAccountId: String by mutableStateOf("acc_google_1")
-        private set
+    private val _activeAccountIdState = mutableStateOf("acc_google_1")
+    val activeAccountId: String get() = _activeAccountIdState.value
 
     val activeAccount: MailAccount
-        get() = accounts.firstOrNull { acc -> acc.id == activeAccountId } ?: accounts.first()
+        get() = _accountsState.value.firstOrNull { acc -> acc.id == _activeAccountIdState.value }
+            ?: _accountsState.value.first()
 
-    var emails: List<EmailMessage> by mutableStateOf(SampleMailRepository.initialEmails())
-        private set
+    private val _emailsState = mutableStateOf<List<EmailMessage>>(SampleMailRepository.initialEmails())
+    val emails: List<EmailMessage> get() = _emailsState.value
 
     var currentDestination: MailDestination by mutableStateOf(MailDestination.INBOX)
         private set
@@ -75,11 +76,11 @@ class MailViewModel : ViewModel() {
     var showComposeSheet: Boolean by mutableStateOf(false)
         private set
 
-    var selectedEmailForFullView: EmailMessage? by mutableStateOf(null)
-        private set
+    private val _fullEmailState = mutableStateOf<EmailMessage?>(null)
+    val selectedEmailForFullView: EmailMessage? get() = _fullEmailState.value
 
-    var selectedEmailForQuickSummary: EmailMessage? by mutableStateOf(null)
-        private set
+    private val _summaryEmailState = mutableStateOf<EmailMessage?>(null)
+    val selectedEmailForQuickSummary: EmailMessage? get() = _summaryEmailState.value
 
     var customization: GlassCustomization by mutableStateOf(GlassCustomization())
         private set
@@ -118,16 +119,16 @@ class MailViewModel : ViewModel() {
             email = clean,
             isSignedIn = true
         )
-        accounts = accounts + newAcc
-        activeAccountId = newAcc.id
+        _accountsState.value = _accountsState.value + newAcc
+        _activeAccountIdState.value = newAcc.id
     }
 
     fun selectAccount(accountId: String) {
-        activeAccountId = accountId
+        _activeAccountIdState.value = accountId
     }
 
     fun signOutAccount(accountId: String) {
-        accounts = accounts.map { acc: MailAccount ->
+        _accountsState.value = _accountsState.value.map { acc: MailAccount ->
             if (acc.id == accountId) acc.copy(isSignedIn = false) else acc
         }
     }
@@ -170,27 +171,27 @@ class MailViewModel : ViewModel() {
     }
 
     fun openEmailFullView(email: EmailMessage) {
-        emails = emails.map { msg: EmailMessage ->
+        _emailsState.value = _emailsState.value.map { msg: EmailMessage ->
             if (msg.id == email.id) msg.copy(isUnread = false) else msg
         }
-        selectedEmailForQuickSummary = null
-        selectedEmailForFullView = email.copy(isUnread = false)
+        _summaryEmailState.value = null
+        _fullEmailState.value = email.copy(isUnread = false)
     }
 
     fun closeEmailFullView() {
-        selectedEmailForFullView = null
+        _fullEmailState.value = null
     }
 
     fun openEmailQuickSummary(email: EmailMessage) {
-        selectedEmailForQuickSummary = email
+        _summaryEmailState.value = email
     }
 
     fun closeEmailQuickSummary() {
-        selectedEmailForQuickSummary = null
+        _summaryEmailState.value = null
     }
 
     fun toggleStar(email: EmailMessage) {
-        emails = emails.map { msg: EmailMessage ->
+        _emailsState.value = _emailsState.value.map { msg: EmailMessage ->
             if (msg.id == email.id) msg.copy(isStarred = !msg.isStarred) else msg
         }
     }
@@ -200,11 +201,11 @@ class MailViewModel : ViewModel() {
     }
 
     fun quickCatchUpEmails(): List<EmailMessage> {
-        return QuickCatchUpEngine.pickImportantEmails(emails)
+        return QuickCatchUpEngine.pickImportantEmails(_emailsState.value)
     }
 
     fun filteredSenderDayStacks(): List<SenderDayCardStack> {
-        val visible = emails.filter { email: EmailMessage ->
+        val visible = _emailsState.value.filter { email: EmailMessage ->
             val matchesDest = email.destination == currentDestination
             val matchesCat = currentDestination != MailDestination.INBOX ||
                 selectedCategory == MailCategory.ALL ||
@@ -243,15 +244,15 @@ class MailViewModel : ViewModel() {
     fun triggerSecondaryAction(email: EmailMessage) {
         when (customization.swipeSecondaryAction) {
             SwipeSecondaryAction.ARCHIVE -> {
-                emails = emails.filterNot { msg: EmailMessage -> msg.id == email.id }
+                _emailsState.value = _emailsState.value.filterNot { msg: EmailMessage -> msg.id == email.id }
             }
             SwipeSecondaryAction.TOGGLE_READ -> {
-                emails = emails.map { msg: EmailMessage ->
+                _emailsState.value = _emailsState.value.map { msg: EmailMessage ->
                     if (msg.id == email.id) msg.copy(isUnread = !msg.isUnread) else msg
                 }
             }
             SwipeSecondaryAction.STAR -> {
-                emails = emails.map { msg: EmailMessage ->
+                _emailsState.value = _emailsState.value.map { msg: EmailMessage ->
                     if (msg.id == email.id) msg.copy(isStarred = !msg.isStarred) else msg
                 }
             }
@@ -259,7 +260,7 @@ class MailViewModel : ViewModel() {
     }
 
     fun startCrumpleToBin(email: EmailMessage, cardCenterInRoot: Offset) {
-        emails = emails.map { msg: EmailMessage ->
+        _emailsState.value = _emailsState.value.map { msg: EmailMessage ->
             if (msg.id == email.id) msg.copy(destination = MailDestination.BIN) else msg
         }
         activeCrumpleAnimation = CrumpleBinAnimationState(
@@ -288,7 +289,7 @@ class MailViewModel : ViewModel() {
             destination = MailDestination.DRAFTS_SENT,
             isDraft = false
         )
-        emails = listOf(newMsg) + emails
+        _emailsState.value = listOf(newMsg) + _emailsState.value
         showComposeSheet = false
     }
 }
