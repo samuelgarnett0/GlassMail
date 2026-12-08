@@ -1,430 +1,516 @@
 package com.nuviomail.app
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Properties
-import java.util.concurrent.ConcurrentHashMap
-import javax.mail.Authenticator
+import javax.mail.Address
 import javax.mail.FetchProfile
 import javax.mail.Flags
 import javax.mail.Folder
 import javax.mail.Message
 import javax.mail.Multipart
 import javax.mail.Part
-import javax.mail.PasswordAuthentication
 import javax.mail.Session
-import javax.mail.Store
 import javax.mail.Transport
 import javax.mail.UIDFolder
 import javax.mail.internet.InternetAddress
 import javax.mail.internet.MimeMessage
+import javax.mail.internet.MimePart
+import javax.mail.internet.MimeUtility
 
-class MailEngine {
+/**
+ * IMAP/SMTP Mail Engine supporting:
+ * - Index-range offset pagination for reliable "Load older emails"
+ * - Full HTML + inline cid: image extraction in DOM order
+ * - Smart key-info extraction (OTP codes, parcel tracking, payments, bookings)
+ * - List-Unsubscribe header extraction & One-Click unsubscribe execution
+ * - Heuristic spam scoring with user allowlist override
+ */
+class MailEngine(private val repository: StorageRepository) {
 
-    private val connectionMutex = Mutex()
-    private var pooledAccountId: String? = null
-    private var pooledStore: Store? = null
-    private val resolvedFolderCache = ConcurrentHashMap<String, String>()
-
-    private val spamTriggers = listOf(
-        "congratulations you won", "claim your prize", "act now", "urgent account verification",
-        "your account has been suspended", "bitcoin investment", "crypto giveaway",
-        "casino bonus", "free gift card", "100% free", "wire transfer", "lottery winner",
-        "click below to verify", "unclaimed funds", "viagra", "cialis", "weight loss miracle"
+    data class FetchBatchResult(
+        val messages: List<EmailMessage>,
+        val totalRemoteCount: Int,
+        val hasMoreOlder: Boolean
     )
 
-    private fun isLikelySpam(msg: Message, senderEmail: String, subject: String, snippet: String): Boolean {
-        val spamFlag = runCatching { msg.getHeader("X-Spam-Flag")?.firstOrNull() }.getOrNull()
-        if (spamFlag != null && spamFlag.equals("YES", ignoreCase = true)) return true
-
-        val spamStatus = runCatching { msg.getHeader("X-Spam-Status")?.firstOrNull() }.getOrNull()
-        if (spamStatus != null && spamStatus.startsWith("Yes", ignoreCase = true)) return true
-
-        val combined = "${subject.lowercase()} ${snippet.lowercase()}"
-        val hitCount = spamTriggers.count { combined.contains(it) }
-        if (hitCount >= 2) return true
-
-        val domain = senderEmail.substringAfter("@", "").lowercase()
-        if (domain.endsWith(".xyz") || domain.endsWith(".top") || domain.endsWith(".click") || domain.endsWith(".loan")) {
-            if (hitCount >= 1) return true
-        }
-        return false
-    }
-
-    private fun openFreshStore(account: EmailAccount): Store {
+    private fun buildMailSession(account: MailAccount): Session {
         val props = Properties().apply {
             put("mail.store.protocol", "imaps")
             put("mail.imaps.host", account.imapHost)
             put("mail.imaps.port", account.imapPort.toString())
-            put("mail.imaps.ssl.enable", "true")
-            put("mail.imaps.connectiontimeout", "10000")
-            put("mail.imaps.timeout", "12000")
-            put("mail.imaps.writetimeout", "10000")
-            put("mail.imaps.fetchsize", "65536")
-            put("mail.imaps.partialfetch", "true")
+            put("mail.imaps.ssl.enable", account.useSsl.toString())
+            put("mail.imaps.connectiontimeout", "12000")
+            put("mail.imaps.timeout", "15000")
+
+            put("mail.transport.protocol", "smtp")
+            put("mail.smtp.host", account.smtpHost)
+            put("mail.smtp.port", account.smtpPort.toString())
+            put("mail.smtp.auth", "true")
+            put("mail.smtp.starttls.enable", "true")
+            put("mail.smtp.connectiontimeout", "12000")
+            put("mail.smtp.timeout", "15000")
         }
-        val session = Session.getInstance(props)
+        return Session.getInstance(props)
+    }
+
+    suspend fun fetchFolderMessages(
+        account: MailAccount,
+        folderType: MailFolder,
+        offset: Int = 0,
+        pageSize: Int = 25
+    ): FetchBatchResult = withContext(Dispatchers.IO) {
+        val session = buildMailSession(account)
         val store = session.getStore("imaps")
-        store.connect(account.imapHost, account.imapPort, account.email, account.password)
-        return store
-    }
-
-    private fun getOrConnectStore(account: EmailAccount, forceFresh: Boolean = false): Store {
-        if (!forceFresh && pooledAccountId == account.id) {
-            val existing = pooledStore
-            if (existing != null && existing.isConnected) {
-                return existing
-            }
-        }
-        runCatching { pooledStore?.close() }
-        val fresh = openFreshStore(account)
-        pooledAccountId = account.id
-        pooledStore = fresh
-        return fresh
-    }
-
-    fun closePool() {
-        runCatching { pooledStore?.close() }
-        pooledStore = null
-        pooledAccountId = null
-    }
-
-    private fun resolveFolder(store: Store, accountId: String, target: MailFolder): Folder? {
-        val cacheKey = "${accountId}_${target.name}"
-        resolvedFolderCache[cacheKey]?.let { cachedFullName ->
-            val f = runCatching { store.getFolder(cachedFullName) }.getOrNull()
-            if (f != null && f.exists()) return f
-            resolvedFolderCache.remove(cacheKey)
-        }
-
-        // 1. Exact keyword check first (fast, no full directory scan)
-        for (candidate in target.imapKeywords) {
-            val f = runCatching { store.getFolder(candidate) }.getOrNull()
-            if (f != null && f.exists()) {
-                resolvedFolderCache[cacheKey] = f.fullName
-                return f
-            }
-        }
-
-        // 2. Strict case-insensitive match against server folder list
-        val allFolders = runCatching { store.defaultFolder.list("*") }.getOrDefault(emptyArray())
-        val matched = allFolders.firstOrNull { folder ->
-            target.imapKeywords.any { key ->
-                folder.fullName.equals(key, ignoreCase = true) ||
-                    folder.fullName.endsWith("/$key", ignoreCase = true) ||
-                    folder.name.equals(key, ignoreCase = true)
-            }
-        }
-        if (matched != null) {
-            resolvedFolderCache[cacheKey] = matched.fullName
-        }
-        return matched
-    }
-
-    suspend fun testConnection(account: EmailAccount): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val store = openFreshStore(account)
-            store.close()
-        }
-    }
-
-    suspend fun fetchMessages(
-        account: EmailAccount,
-        targetFolder: MailFolder,
-        limit: Int = 25,
-        olderThanMessageNumber: Int? = null
-    ): Result<Pair<List<EmailMessage>, Boolean>> = withContext(Dispatchers.IO) {
-        connectionMutex.withLock {
-            runCatching {
-                executeFetch(account, targetFolder, limit, olderThanMessageNumber, retryOnAbort = true)
-            }
-        }
-    }
-
-    private fun executeFetch(
-        account: EmailAccount,
-        targetFolder: MailFolder,
-        limit: Int,
-        olderThanMessageNumber: Int?,
-        retryOnAbort: Boolean
-    ): Pair<List<EmailMessage>, Boolean> {
-        var folder: Folder? = null
         try {
-            val store = getOrConnectStore(account, forceFresh = !retryOnAbort)
-            folder = resolveFolder(store, account.id, targetFolder)
-                ?: throw IllegalStateException("Folder '${targetFolder.label}' not found on server")
-            if (!folder.isOpen) {
-                folder.open(Folder.READ_ONLY)
+            store.connect(account.imapHost, account.imapPort, account.email, account.password)
+            val imapFolder = resolveImapFolder(store, folderType)
+            imapFolder.open(Folder.READ_ONLY)
+
+            val totalMessages = imapFolder.messageCount
+            if (totalMessages <= 0) {
+                imapFolder.close(false)
+                return@withContext FetchBatchResult(emptyList(), 0, false)
             }
 
-            val total = folder.messageCount
-            if (total == 0) {
-                folder.close(false)
-                return Pair(emptyList(), false)
+            // IMAP messages are 1-indexed from oldest (1) to newest (totalMessages).
+            // Offset 0 fetches [totalMessages - pageSize + 1 .. totalMessages].
+            val endIndex = (totalMessages - offset).coerceAtLeast(0)
+            if (endIndex <= 0) {
+                imapFolder.close(false)
+                return@withContext FetchBatchResult(emptyList(), totalMessages, false)
             }
+            val startIndex = (endIndex - pageSize + 1).coerceAtLeast(1)
 
-            val end = if (olderThanMessageNumber != null) {
-                (olderThanMessageNumber - 1).coerceAtMost(total)
-            } else {
-                total
-            }
-            if (end <= 0) {
-                folder.close(false)
-                return Pair(emptyList(), false)
-            }
-
-            val start = maxOf(1, end - limit + 1)
-            val hasMoreHistory = start > 1
-            val rawMessages = folder.getMessages(start, end)
-
-            // Batch fetch Envelope, Flags, and UID in ONE IMAP round-trip!
-            val profile = FetchProfile().apply {
+            val rawMessages = imapFolder.getMessages(startIndex, endIndex)
+            val fetchProfile = FetchProfile().apply {
                 add(FetchProfile.Item.ENVELOPE)
                 add(FetchProfile.Item.FLAGS)
                 add(FetchProfile.Item.CONTENT_INFO)
-                add(UIDFolder.FetchProfileItem.UID)
-                add("X-Spam-Flag")
-                add("X-Spam-Status")
+                if (imapFolder is UIDFolder) {
+                    add(UIDFolder.FetchProfileItem.UID)
+                }
             }
-            folder.fetch(rawMessages, profile)
+            imapFolder.fetch(rawMessages, fetchProfile)
 
-            val uidFolder = folder as? UIDFolder
-            val formatter = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+            val allowlistedSenders = repository.getNotSpamSenders()
+            val parsedList = ArrayList<EmailMessage>(rawMessages.size)
 
-            val parsed = rawMessages.reversed().map { msg ->
-                val fromAddr = (msg.from?.firstOrNull() as? InternetAddress)
-                val senderName = fromAddr?.personal?.takeIf { it.isNotBlank() }
-                    ?: fromAddr?.address?.substringBefore("@")
-                    ?: "Unknown"
-                val senderEmail = fromAddr?.address ?: ""
-                val sentDate = msg.sentDate ?: msg.receivedDate ?: Date()
-
-                // Fast lightweight snippet extraction (skips giant binary/HTML payloads)
-                val fastSnippet = extractFastSnippet(msg)
-                    .ifEmpty { "Tap to read message" }
-
-                val cleanSubject = (msg.subject ?: "(No Subject)")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                    .ifEmpty { "(No Subject)" }
-
-                val flaggedSpam = targetFolder == MailFolder.INBOX &&
-                    isLikelySpam(msg, senderEmail, cleanSubject, fastSnippet)
-
-                EmailMessage(
-                    uid = uidFolder?.getUID(msg) ?: msg.messageNumber.toLong(),
-                    messageNumber = msg.messageNumber,
-                    senderName = senderName,
-                    senderEmail = senderEmail,
-                    subject = cleanSubject,
-                    snippet = fastSnippet,
-                    bodyText = fastSnippet,
-                    bodyHtml = null,
-                    dateFormatted = formatter.format(sentDate),
-                    timestamp = sentDate.time,
-                    isRead = msg.flags.contains(Flags.Flag.SEEN),
-                    isStarred = msg.flags.contains(Flags.Flag.FLAGGED),
-                    folder = if (flaggedSpam) MailFolder.SPAM else targetFolder,
-                    isAutoFlaggedSpam = flaggedSpam,
-                    isBodyLoaded = false
+            // Iterate newest-first
+            for (i in rawMessages.indices.reversed()) {
+                val mimeMsg = rawMessages[i] as? MimeMessage ?: continue
+                val uid = if (imapFolder is UIDFolder) {
+                    imapFolder.getUID(mimeMsg)
+                } else {
+                    (startIndex + i).toLong()
+                }
+                parsedList.add(
+                    parseMimeMessage(
+                        mimeMessage = mimeMsg,
+                        uid = uid,
+                        accountId = account.id,
+                        folder = folderType,
+                        allowlistedSenders = allowlistedSenders
+                    )
                 )
             }
 
-            folder.close(false)
-            return Pair(parsed, hasMoreHistory)
-        } catch (e: Exception) {
-            runCatching { folder?.close(false) }
-            closePool()
-            if (retryOnAbort) {
-                return executeFetch(account, targetFolder, limit, olderThanMessageNumber, retryOnAbort = false)
-            }
-            throw e
-        }
-    }
-
-    suspend fun fetchFullBody(
-        account: EmailAccount,
-        email: EmailMessage
-    ): Result<String> = withContext(Dispatchers.IO) {
-        connectionMutex.withLock {
-            runCatching {
-                val store = getOrConnectStore(account)
-                val sourceFolderType = if (email.isAutoFlaggedSpam) MailFolder.INBOX else email.folder
-                val folder = resolveFolder(store, account.id, sourceFolderType)
-                    ?: return@runCatching email.bodyText
-                folder.open(Folder.READ_ONLY)
-                val uidFolder = folder as? UIDFolder
-                val msg = uidFolder?.getMessageByUID(email.uid) ?: folder.getMessage(email.messageNumber)
-                val (plain, _) = extractFullContent(msg)
-                folder.close(false)
-                plain.ifBlank { email.snippet }
+            imapFolder.close(false)
+            val hasMore = startIndex > 1
+            FetchBatchResult(
+                messages = parsedList,
+                totalRemoteCount = totalMessages,
+                hasMoreOlder = hasMore
+            )
+        } finally {
+            if (store.isConnected) {
+                runCatching { store.close() }
             }
         }
     }
 
-    suspend fun applyMessageAction(
-        account: EmailAccount,
-        email: EmailMessage,
-        action: SwipeAction
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (action == SwipeAction.NONE) return@withContext Result.success(Unit)
-        connectionMutex.withLock {
-            runCatching {
-                val store = getOrConnectStore(account)
-                val sourceFolderType = if (email.isAutoFlaggedSpam) MailFolder.INBOX else email.folder
-                val folder = resolveFolder(store, account.id, sourceFolderType) ?: return@runCatching
-                folder.open(Folder.READ_WRITE)
-                val uidFolder = folder as? UIDFolder
-                val msg = uidFolder?.getMessageByUID(email.uid) ?: folder.getMessage(email.messageNumber)
+    private fun resolveImapFolder(store: javax.mail.Store, folderType: MailFolder): Folder {
+        val primary = store.getFolder(folderType.imapName)
+        if (primary.exists()) return primary
 
-                when (action) {
-                    SwipeAction.NONE -> Unit
-                    SwipeAction.TOGGLE_READ -> {
-                        msg.setFlag(Flags.Flag.SEEN, !email.isRead)
-                    }
-                    SwipeAction.STAR -> {
-                        msg.setFlag(Flags.Flag.FLAGGED, !email.isStarred)
-                    }
-                    SwipeAction.ARCHIVE -> {
-                        // On Gmail IMAP, removing from Inbox archives into All Mail
-                        msg.setFlag(Flags.Flag.DELETED, true)
-                    }
-                    SwipeAction.DELETE -> {
-                        val binFolder = resolveFolder(store, account.id, MailFolder.BIN)
-                        if (binFolder != null && email.folder != MailFolder.BIN) {
-                            folder.copyMessages(arrayOf(msg), binFolder)
-                        }
-                        msg.setFlag(Flags.Flag.DELETED, true)
-                    }
-                    SwipeAction.SPAM -> {
-                        val spamFolder = resolveFolder(store, account.id, MailFolder.SPAM)
-                        if (spamFolder != null) {
-                            folder.copyMessages(arrayOf(msg), spamFolder)
-                        }
-                        msg.setFlag(Flags.Flag.DELETED, true)
-                    }
+        val fallbacks = when (folderType) {
+            MailFolder.SENT -> listOf("Sent", "Sent Items", "Sent Messages")
+            MailFolder.DRAFTS -> listOf("Drafts", "Draft")
+            MailFolder.ARCHIVE -> listOf("Archive", "All Mail")
+            MailFolder.SPAM -> listOf("Spam", "Junk", "Junk E-mail")
+            MailFolder.TRASH -> listOf("Trash", "Deleted", "Deleted Items", "Bin")
+            else -> listOf("INBOX")
+        }
+        for (name in fallbacks) {
+            val candidate = store.getFolder(name)
+            if (candidate.exists()) return candidate
+        }
+        return store.getFolder("INBOX")
+    }
+
+    private fun parseMimeMessage(
+        mimeMessage: MimeMessage,
+        uid: Long,
+        accountId: String,
+        folder: MailFolder,
+        allowlistedSenders: Set<String>
+    ): EmailMessage {
+        val fromAddress = mimeMessage.from?.firstOrNull() as? InternetAddress
+        val senderEmail = fromAddress?.address?.trim().orEmpty()
+        val senderName = fromAddress?.personal?.let { decodeHeader(it) }
+            ?.takeIf { it.isNotBlank() }
+            ?: senderEmail.substringBefore("@").replaceFirstChar { it.uppercase() }
+        val senderDomain = senderEmail.substringAfter("@", "").lowercase()
+
+        val subject = mimeMessage.subject?.let { decodeHeader(it) }?.ifBlank { "(No Subject)" } ?: "(No Subject)"
+        val messageId = mimeMessage.messageID ?: "uid-$uid-$accountId"
+        val timestampMillis = mimeMessage.sentDate?.time ?: mimeMessage.receivedDate?.time ?: System.currentTimeMillis()
+        val isRead = mimeMessage.isSet(Flags.Flag.SEEN)
+        val isStarred = mimeMessage.isSet(Flags.Flag.FLAGGED)
+
+        val contentAccumulator = MimeContentAccumulator()
+        extractPartsRecursive(mimeMessage, contentAccumulator)
+
+        val plainText = contentAccumulator.plainBuilder.toString().trim().ifBlank {
+            stripHtmlTags(contentAccumulator.htmlBuilder.toString())
+        }
+        val htmlBody = contentAccumulator.htmlBuilder.toString().trim().takeIf { it.isNotBlank() }
+        val snippet = plainText
+            .replace(Regex("\s+"), " ")
+            .trim()
+            .take(160)
+
+        val (unsubUrl, unsubMailto) = parseUnsubscribeHeaders(mimeMessage)
+        val keyInfo = extractKeyInfo(subject, plainText, senderName)
+        val (spamScore, spamReasons) = evaluateSpamRisk(
+            mimeMessage = mimeMessage,
+            senderEmail = senderEmail,
+            senderName = senderName,
+            subject = subject,
+            plainText = plainText,
+            folder = folder,
+            allowlistedSenders = allowlistedSenders
+        )
+
+        val cachedLogo = repository.getCachedBrandLogo(senderDomain)
+
+        return EmailMessage(
+            uid = uid,
+            accountId = accountId,
+            folder = folder,
+            messageId = messageId,
+            senderName = senderName,
+            senderEmail = senderEmail,
+            senderDomain = senderDomain,
+            subject = subject,
+            snippet = snippet,
+            plainBody = plainText,
+            htmlBody = htmlBody,
+            inlineImages = contentAccumulator.inlineImages,
+            attachments = contentAccumulator.attachments,
+            timestampMillis = timestampMillis,
+            isRead = isRead,
+            isStarred = isStarred,
+            isSuspectedSpam = spamScore >= 60,
+            spamScore = spamScore,
+            spamReasons = spamReasons,
+            unsubscribeUrl = unsubUrl,
+            unsubscribeMailto = unsubMailto,
+            keyInfoList = keyInfo,
+            brandColorHex = cachedLogo?.vibrantColorHex,
+            logoLocalPath = cachedLogo?.localPngPath
+        )
+    }
+
+    private class MimeContentAccumulator {
+        val plainBuilder = StringBuilder()
+        val htmlBuilder = StringBuilder()
+        val inlineImages = mutableListOf<InlineAttachment>()
+        val attachments = mutableListOf<EmailAttachment>()
+        var attachmentCounter = 0
+    }
+
+    private fun extractPartsRecursive(part: Part, acc: MimeContentAccumulator) {
+        when {
+            part.isMimeType("text/plain") && !Part.ATTACHMENT.equals(part.disposition, ignoreCase = true) -> {
+                val text = part.content?.toString().orEmpty()
+                if (text.isNotBlank()) {
+                    if (acc.plainBuilder.isNotEmpty()) acc.plainBuilder.append("
+")
+                    acc.plainBuilder.append(text)
                 }
+            }
 
-                folder.close(true)
+            part.isMimeType("text/html") && !Part.ATTACHMENT.equals(part.disposition, ignoreCase = true) -> {
+                val html = part.content?.toString().orEmpty()
+                if (html.isNotBlank()) {
+                    if (acc.htmlBuilder.isNotEmpty()) acc.htmlBuilder.append("
+")
+                    acc.htmlBuilder.append(html)
+                }
+            }
+
+            part.isMimeType("multipart/*") -> {
+                val multipart = part.content as? Multipart ?: return
+                for (i in 0 until multipart.count) {
+                    extractPartsRecursive(multipart.getBodyPart(i), acc)
+                }
+            }
+
+            else -> {
+                val contentIdHeader = (part as? MimePart)?.contentID
+                    ?.trim()
+                    ?.removePrefix("<")
+                    ?.removeSuffix(">")
+                val mimeType = part.contentType?.substringBefore(";")?.trim()?.lowercase() ?: "application/octet-stream"
+
+                if (!contentIdHeader.isNullOrBlank() && mimeType.startsWith("image/")) {
+                    val bytes = readStreamBytes(part.inputStream)
+                    if (bytes.isNotEmpty()) {
+                        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        acc.inlineImages.add(
+                            InlineAttachment(
+                                contentId = contentIdHeader,
+                                mimeType = mimeType,
+                                base64Data = b64
+                            )
+                        )
+                    }
+                } else {
+                    val fileName = part.fileName?.let { decodeHeader(it) } ?: "attachment_${acc.attachmentCounter + 1}"
+                    acc.attachments.add(
+                        EmailAttachment(
+                            fileName = fileName,
+                            mimeType = mimeType,
+                            sizeBytes = part.size.toLong().coerceAtLeast(0L),
+                            partIndex = acc.attachmentCounter++
+                        )
+                    )
+                }
             }
         }
+    }
+
+    private fun parseUnsubscribeHeaders(mimeMessage: MimeMessage): Pair<String?, String?> {
+        val headers = mimeMessage.getHeader("List-Unsubscribe") ?: return null to null
+        val combined = headers.joinToString(", ")
+        val urlMatch = Regex("<(https?://[^>]+)>").find(combined)
+        val mailtoMatch = Regex("<(mailto:[^>]+)>").find(combined)
+        return urlMatch?.groupValues?.getOrNull(1) to mailtoMatch?.groupValues?.getOrNull(1)
+    }
+
+    fun extractKeyInfo(subject: String, body: String, senderName: String): List<ExtractedKeyInfo> {
+        val results = mutableListOf<ExtractedKeyInfo>()
+        val combined = "$subject
+$body"
+
+        // 1. Verification / OTP / 2FA codes
+        val otpRegex = Regex(
+            pattern = "(?i)(?:verification|security|login|one[- ]time|2fa|otp|passcode|confirm(?:ation)?)[^\n]{0,45}?\b(\d{4,8})\b|\b(\d{6})\b(?=[^\n]{0,35}?(?:code|otp|verify|pin))"
+        )
+        otpRegex.find(combined)?.let { match ->
+            val code = match.groupValues[1].ifBlank { match.groupValues[2] }
+            if (code.isNotBlank()) {
+                results.add(
+                    ExtractedKeyInfo(
+                        type = KeyInfoType.VERIFICATION_CODE,
+                        label = "Security Code",
+                        value = code,
+                        secondaryValue = senderName
+                    )
+                )
+            }
+        }
+
+        // 2. Parcel Tracking Numbers (Royal Mail, UPS, Amazon, Evri/DPD/DHL)
+        val trackingPatterns = listOf(
+            "Royal Mail" to Regex("\b([A-Z]{2}\d{9}GB)\b"),
+            "UPS" to Regex("\b(1Z[0-9A-Z]{16})\b"),
+            "Amazon Logistics" to Regex("\b(TBA\d{12,15})\b"),
+            "Parcel Tracking" to Regex("(?i)(?:tracking(?:\s+(?:number|code|id|ref))?[:\s#]+)([A-Z0-9]{10,24})\b")
+        )
+        for ((carrier, regex) in trackingPatterns) {
+            val m = regex.find(combined)
+            if (m != null) {
+                results.add(
+                    ExtractedKeyInfo(
+                        type = KeyInfoType.PARCEL_TRACKING,
+                        label = "Tracking",
+                        value = m.groupValues[1],
+                        secondaryValue = carrier
+                    )
+                )
+                break
+            }
+        }
+
+        // 3. Payment Amounts
+        val paymentRegex = Regex(
+            "(?i)(?:total|amount|paid|charged|payment|receipt|invoice|direct debit)[^\n£$€]{0,30}([£$€]\s?\d{1,3}(?:,\d{3})*(?:\.\d{2}))"
+        )
+        paymentRegex.find(combined)?.let { match ->
+            val amount = match.groupValues[1].replace(" ", "")
+            results.add(
+                ExtractedKeyInfo(
+                    type = KeyInfoType.PAYMENT_AMOUNT,
+                    label = "Payment",
+                    value = amount,
+                    secondaryValue = senderName
+                )
+            )
+        }
+
+        // 4. Booking References
+        val bookingRegex = Regex(
+            "(?i)(?:booking|reservation|itinerary|pnr|confirmation)\s*(?:ref(?:erence)?|code|no\.?|number|#)[:\s#-]+([A-Z0-9]{5,12})\b"
+        )
+        bookingRegex.find(combined)?.let { match ->
+            results.add(
+                ExtractedKeyInfo(
+                    type = KeyInfoType.BOOKING,
+                    label = "Booking Ref",
+                    value = match.groupValues[1].uppercase(),
+                    secondaryValue = senderName
+                )
+            )
+        }
+
+        return results.distinctBy { it.type to it.value }
+    }
+
+    private fun evaluateSpamRisk(
+        mimeMessage: MimeMessage,
+        senderEmail: String,
+        senderName: String,
+        subject: String,
+        plainText: String,
+        folder: MailFolder,
+        allowlistedSenders: Set<String>
+    ): Pair<Int, List<String>> {
+        if (allowlistedSenders.contains(senderEmail.lowercase())) {
+            return 0 to emptyList()
+        }
+        if (folder == MailFolder.SPAM) {
+            return 90 to listOf("Flagged in Spam folder")
+        }
+
+        var score = 0
+        val reasons = mutableListOf<String>()
+        val authHeader = mimeMessage.getHeader("Authentication-Results")?.joinToString(" ").orEmpty().lowercase()
+
+        if (authHeader.contains("spf=fail") || authHeader.contains("spf=softfail")) {
+            score += 35
+            reasons.add("SPF authentication failed")
+        }
+        if (authHeader.contains("dkim=fail")) {
+            score += 35
+            reasons.add("DKIM signature invalid")
+        }
+
+        val suspiciousTlds = listOf(".xyz", ".top", ".click", ".loan", ".gq", ".tk", ".work", ".zip")
+        if (suspiciousTlds.any { senderEmail.lowercase().endsWith(it) }) {
+            score += 30
+            reasons.add("High-risk sender domain TLD")
+        }
+
+        val phishingPhrases = listOf(
+            "act immediately", "account suspended", "verify your wallet",
+            "claim your prize", "urgent wire transfer", "unclaimed inheritance"
+        )
+        val lowerContent = "$subject $plainText".lowercase()
+        if (phishingPhrases.any { lowerContent.contains(it) }) {
+            score += 35
+            reasons.add("Urgent phishing language detected")
+        }
+
+        if (senderName.contains("@") && !senderName.lowercase().contains(senderEmail.substringAfter("@").lowercase())) {
+            score += 30
+            reasons.add("Display name spoofs another address")
+        }
+
+        return score.coerceAtMost(100) to reasons
+    }
+
+    suspend fun triggerOneClickUnsubscribe(message: EmailMessage): Boolean = withContext(Dispatchers.IO) {
+        val urlStr = message.unsubscribeUrl ?: return@withContext false
+        runCatching {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            conn.outputStream.use { it.write("List-Unsubscribe=One-Click".toByteArray()) }
+            val code = conn.responseCode
+            conn.disconnect()
+            code in 200..299
+        }.getOrDefault(false)
     }
 
     suspend fun sendEmail(
-        account: EmailAccount,
-        to: String,
+        account: MailAccount,
+        toAddress: String,
         subject: String,
-        body: String
+        bodyText: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val props = Properties().apply {
-                put("mail.smtp.auth", "true")
-                put("mail.smtp.host", account.smtpHost)
-                put("mail.smtp.port", account.smtpPort.toString())
-                if (account.smtpPort == 465) {
-                    put("mail.smtp.socketFactory.port", "465")
-                    put("mail.smtp.socketFactory.class", "javax.net.ssl.SSLSocketFactory")
-                    put("mail.smtp.ssl.enable", "true")
-                } else {
-                    put("mail.smtp.starttls.enable", "true")
-                }
-            }
-            val session = Session.getInstance(props, object : Authenticator() {
-                override fun getPasswordAuthentication(): PasswordAuthentication {
-                    return PasswordAuthentication(account.email, account.password)
-                }
-            })
-            val message = MimeMessage(session).apply {
+            val session = buildMailSession(account)
+            val mime = MimeMessage(session).apply {
                 setFrom(InternetAddress(account.email, account.displayName))
-                setRecipients(Message.RecipientType.TO, InternetAddress.parse(to))
+                setRecipients(Message.RecipientType.TO, InternetAddress.parse(toAddress))
                 setSubject(subject, "UTF-8")
-                setText(body, "UTF-8")
+                setText(bodyText, "UTF-8")
             }
-            Transport.send(message)
+            val transport = session.getTransport("smtp")
+            transport.connect(account.smtpHost, account.smtpPort, account.email, account.password)
+            transport.sendMessage(mime, mime.allRecipients)
+            transport.close()
         }
     }
 
-    private fun extractFastSnippet(part: Part): String {
-        return try {
-            if (part.size > 160_000 && !part.isMimeType("multipart/*")) {
-                return ""
+    suspend fun setMessageStarred(account: MailAccount, folder: MailFolder, uid: Long, starred: Boolean) =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val session = buildMailSession(account)
+                val store = session.getStore("imaps")
+                store.connect(account.imapHost, account.imapPort, account.email, account.password)
+                val imapFolder = resolveImapFolder(store, folder)
+                imapFolder.open(Folder.READ_WRITE)
+                if (imapFolder is UIDFolder) {
+                    imapFolder.getMessageByUID(uid)?.setFlag(Flags.Flag.FLAGGED, starred)
+                }
+                imapFolder.close(false)
+                store.close()
             }
-            when {
-                part.isMimeType("text/plain") -> {
-                    val raw = part.content?.toString() ?: ""
-                    raw.replace(Regex("\\s+"), " ").trim().take(180)
-                }
-                part.isMimeType("multipart/*") -> {
-                    val mp = part.content as Multipart
-                    for (i in 0 until mp.count) {
-                        val bp = mp.getBodyPart(i)
-                        if (bp.isMimeType("text/plain")) {
-                            val txt = extractFastSnippet(bp)
-                            if (txt.isNotBlank()) return txt
-                        }
-                    }
-                    for (i in 0 until mp.count) {
-                        val bp = mp.getBodyPart(i)
-                        if (bp.isMimeType("multipart/*")) {
-                            val txt = extractFastSnippet(bp)
-                            if (txt.isNotBlank()) return txt
-                        }
-                    }
-                    ""
-                }
-                part.isMimeType("text/html") -> {
-                    val html = (part.content?.toString() ?: "").take(8000)
-                    html.replace(Regex("<style[^>]*>.*?</style>", RegexOption.DOT_MATCHES_ALL), "")
-                        .replace(Regex("<[^>]+>"), " ")
-                        .replace("&nbsp;", " ")
-                        .replace("&amp;", "&")
-                        .replace(Regex("\\s+"), " ")
-                        .trim()
-                        .take(180)
-                }
-                else -> ""
-            }
-        } catch (_: Exception) {
-            ""
         }
-    }
 
-    private fun extractFullContent(part: Part): Pair<String, String?> {
-        return try {
-            when {
-                part.isMimeType("text/plain") -> {
-                    Pair(part.content?.toString() ?: "", null)
-                }
-                part.isMimeType("text/html") -> {
-                    val html = part.content?.toString() ?: ""
-                    val stripped = html.replace(Regex("<style[^>]*>.*?</style>", RegexOption.DOT_MATCHES_ALL), "")
-                        .replace(Regex("<[^>]+>"), " ")
-                        .replace("&nbsp;", " ")
-                        .replace("&amp;", "&")
-                        .replace("&lt;", "<")
-                        .replace("&gt;", ">")
-                    Pair(stripped, html)
-                }
-                part.isMimeType("multipart/*") -> {
-                    val mp = part.content as Multipart
-                    var plainText = ""
-                    var htmlText: String? = null
-                    for (i in 0 until mp.count) {
-                        val (p, h) = extractFullContent(mp.getBodyPart(i))
-                        if (p.isNotBlank() && plainText.isBlank()) plainText = p
-                        if (!h.isNullOrBlank()) htmlText = h
-                    }
-                    Pair(plainText, htmlText)
-                }
-                else -> Pair("", null)
-            }
-        } catch (_: Exception) {
-            Pair("", null)
+    private fun decodeHeader(raw: String): String =
+        runCatching { MimeUtility.decodeText(raw) }.getOrDefault(raw)
+
+    private fun stripHtmlTags(html: String): String =
+        html.replace(Regex("<style[^>]*>[\s\S]*?</style>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<script[^>]*>[\s\S]*?</script>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<[^>]+>"), " ")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace(Regex("\s+"), " ")
+            .trim()
+
+    private fun readStreamBytes(input: InputStream): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        val data = ByteArray(4096)
+        var nRead: Int
+        while (input.read(data, 0, data.size).also { nRead = it } != -1) {
+            buffer.write(data, 0, nRead)
         }
+        return buffer.toByteArray()
     }
 }

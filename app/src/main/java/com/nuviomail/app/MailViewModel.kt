@@ -1,806 +1,714 @@
 package com.nuviomail.app
 
 import android.app.Application
-import android.app.WallpaperManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-
-data class MailUiState(
-    val accounts: List<EmailAccount> = emptyList(),
-    val activeAccountIndex: Int = 0,
-    val currentFolder: MailFolder = MailFolder.INBOX,
-    val currentSubBox: InboxSubBox = InboxSubBox.ALL,
-    val activeFilter: InboxFilter = InboxFilter.ALL,
-    val messages: List<EmailMessage> = emptyList(),
-    val autoSortedSpam: List<EmailMessage> = emptyList(),
-    val hasMoreHistory: Boolean = false,
-    val isLoadingMore: Boolean = false,
-    val searchQuery: String = "",
-    val isLoading: Boolean = false,
-    val isBackgroundSyncing: Boolean = false,
-    val errorBanner: String? = null,
-    val statusToast: String? = null,
-    val selectedMessage: EmailMessage? = null,
-    val isLoadingBody: Boolean = false,
-    val showComposeSheet: Boolean = false,
-    val composeTo: String = "",
-    val composeSubject: String = "",
-    val composeBody: String = "",
-    val showAccountModal: Boolean = false,
-    val showAddAccountDialog: Boolean = false,
-    val showSettingsSheet: Boolean = false,
-    val customization: UiCustomization = UiCustomization(),
-    val collapsedPeriods: Set<String> = emptySet(),
-    val expandedBundles: Set<String> = emptySet(),
-    val brandLogos: Map<String, Bitmap> = emptyMap(),
-    val onlineWallpaperBitmap: Bitmap? = null,
-    val monetPrimaryHex: Long? = null,
-    val monetBackgroundHex: Long? = null
-) {
-    val activeAccount: EmailAccount?
-        get() = accounts.getOrNull(activeAccountIndex)
-
-    val effectiveAccentHex: Long
-        get() = if (customization.backgroundMode == BackgroundMode.MONET && monetPrimaryHex != null) {
-            monetPrimaryHex
-        } else {
-            customization.accentColorHex
-        }
-
-    val quickCatchUpMessages: List<EmailMessage>
-        get() {
-            if (currentFolder != MailFolder.INBOX) return emptyList()
-            val clean = messages.filterNot { it.isAutoFlaggedSpam }
-            val prioritized = (clean.filter { !it.isRead } + clean.filter { it.isRead })
-                .distinctBy { it.senderDomain.ifEmpty { it.senderEmail } }
-            return prioritized.take(5)
-        }
-
-    val filteredMessages: List<EmailMessage>
-        get() {
-            var baseList = when {
-                currentFolder == MailFolder.INBOX && customization.autoFilterSpam ->
-                    messages.filterNot { it.isAutoFlaggedSpam }
-                currentFolder == MailFolder.SPAM ->
-                    (autoSortedSpam + messages).distinctBy { it.uid }
-                else -> messages
-            }
-
-            if (currentFolder == MailFolder.INBOX && currentSubBox != InboxSubBox.ALL) {
-                baseList = baseList.filter { msg ->
-                    val hay = "${msg.senderName} ${msg.senderEmail} ${msg.subject} ${msg.snippet}".lowercase()
-                    currentSubBox.keywords.any { kw -> hay.contains(kw) }
-                }
-            }
-
-            baseList = when (activeFilter) {
-                InboxFilter.ALL -> baseList
-                InboxFilter.UNREAD -> baseList.filter { !it.isRead }
-                InboxFilter.STARRED -> baseList.filter { it.isStarred }
-                InboxFilter.BUNDLED -> baseList
-            }
-
-            if (searchQuery.isNotBlank()) {
-                baseList = baseList.filter {
-                    it.subject.contains(searchQuery, ignoreCase = true) ||
-                        it.senderName.contains(searchQuery, ignoreCase = true) ||
-                        it.senderEmail.contains(searchQuery, ignoreCase = true) ||
-                        it.snippet.contains(searchQuery, ignoreCase = true)
-                }
-            }
-
-            return baseList
-        }
-
-    val feedItems: List<FeedListItem>
-        get() {
-            val msgs = filteredMessages
-            if (msgs.isEmpty()) return emptyList()
-
-            val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-            val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.getDefault())
-            val monthTitleFmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-            val dayTitleFmt = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
-            val weekTitleFmt = SimpleDateFormat("d MMM", Locale.getDefault())
-
-            val nowCal = Calendar.getInstance()
-            val todayKey = dayKeyFmt.format(nowCal.time)
-            val yestCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-            val yesterdayKey = dayKeyFmt.format(yestCal.time)
-
-            data class EnrichedMsg(
-                val msg: EmailMessage,
-                val monthKey: String,
-                val monthTitle: String,
-                val weekKey: String,
-                val weekTitle: String,
-                val dayKey: String,
-                val dayTitle: String
-            )
-
-            val enriched = msgs.map { m ->
-                val d = Date(m.timestamp)
-                val cal = Calendar.getInstance().apply { time = d }
-                val mKey = monthKeyFmt.format(d)
-                val mTitle = monthTitleFmt.format(d)
-
-                val weekCal = (cal.clone() as Calendar).apply {
-                    firstDayOfWeek = Calendar.MONDAY
-                    set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-                }
-                val wKey = dayKeyFmt.format(weekCal.time)
-                val wTitle = "Week of ${weekTitleFmt.format(weekCal.time)}"
-
-                val dKey = dayKeyFmt.format(d)
-                val dTitle = when (dKey) {
-                    todayKey -> "Today"
-                    yesterdayKey -> "Yesterday"
-                    else -> dayTitleFmt.format(d)
-                }
-                EnrichedMsg(m, mKey, mTitle, wKey, wTitle, dKey, dTitle)
-            }
-
-            val result = mutableListOf<FeedListItem>()
-            var lastMonthKey: String? = null
-            var lastWeekKey: String? = null
-            var lastDayKey: String? = null
-
-            val monthCounts = enriched.groupingBy { it.monthKey }.eachCount()
-            val weekCounts = enriched.groupingBy { it.weekKey }.eachCount()
-            val dayCounts = enriched.groupingBy { it.dayKey }.eachCount()
-
-            val byDay = enriched.groupBy { it.dayKey }
-
-            for ((dKey, dayItems) in byDay) {
-                val sample = dayItems.first()
-
-                if (sample.monthKey != lastMonthKey) {
-                    lastMonthKey = sample.monthKey
-                    val isMCollapsed = collapsedPeriods.contains("M_${sample.monthKey}")
-                    result.add(
-                        FeedListItem.PeriodDivider(
-                            key = "M_${sample.monthKey}",
-                            type = TimePeriodType.MONTH,
-                            title = sample.monthTitle,
-                            subtitle = "Month",
-                            count = monthCounts[sample.monthKey] ?: dayItems.size,
-                            isCollapsed = isMCollapsed
-                        )
-                    )
-                }
-                if (collapsedPeriods.contains("M_${sample.monthKey}")) continue
-
-                if (sample.weekKey != lastWeekKey) {
-                    lastWeekKey = sample.weekKey
-                    val isWCollapsed = collapsedPeriods.contains("W_${sample.weekKey}")
-                    result.add(
-                        FeedListItem.PeriodDivider(
-                            key = "W_${sample.weekKey}",
-                            type = TimePeriodType.WEEK,
-                            title = sample.weekTitle,
-                            subtitle = "Week",
-                            count = weekCounts[sample.weekKey] ?: dayItems.size,
-                            isCollapsed = isWCollapsed
-                        )
-                    )
-                }
-                if (collapsedPeriods.contains("W_${sample.weekKey}")) continue
-
-                if (dKey != lastDayKey) {
-                    lastDayKey = dKey
-                    val isDCollapsed = collapsedPeriods.contains("D_$dKey")
-                    result.add(
-                        FeedListItem.PeriodDivider(
-                            key = "D_$dKey",
-                            type = TimePeriodType.DAY,
-                            title = sample.dayTitle,
-                            subtitle = dKey,
-                            count = dayCounts[dKey] ?: dayItems.size,
-                            isCollapsed = isDCollapsed
-                        )
-                    )
-                }
-                if (collapsedPeriods.contains("D_$dKey")) continue
-
-                if (customization.bundleSendersPerDay) {
-                    val groupedBySender = dayItems.groupBy {
-                        it.msg.senderEmail.lowercase().ifBlank { it.msg.senderName.lowercase() }
-                    }
-                    for ((senderKey, senderMsgs) in groupedBySender) {
-                        val rawMsgs = senderMsgs.map { it.msg }
-                        if (activeFilter == InboxFilter.BUNDLED && rawMsgs.size < 2) continue
-
-                        if (rawMsgs.size == 1) {
-                            result.add(FeedListItem.SingleMessageCard(rawMsgs.first(), isSubItem = false))
-                        } else {
-                            val bKey = "${dKey}_$senderKey"
-                            val isBExpanded = expandedBundles.contains(bKey)
-                            val bundle = SenderDayBundle(
-                                bundleKey = bKey,
-                                dayKey = dKey,
-                                senderName = rawMsgs.first().senderName,
-                                senderEmail = rawMsgs.first().senderEmail,
-                                senderDomain = rawMsgs.first().senderDomain,
-                                messages = rawMsgs
-                            )
-                            result.add(FeedListItem.BundleCard(bundle, isExpanded = isBExpanded))
-                            if (isBExpanded) {
-                                rawMsgs.forEach { subMsg ->
-                                    result.add(FeedListItem.SingleMessageCard(subMsg, isSubItem = true))
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    dayItems.forEach { item ->
-                        result.add(FeedListItem.SingleMessageCard(item.msg, isSubItem = false))
-                    }
-                }
-            }
-
-            return result
-        }
-}
+import java.util.ArrayDeque
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class MailViewModel(application: Application) : AndroidViewModel(application) {
-    private val storage = StorageRepository(application)
-    private val engine = MailEngine()
-    private val logoDiskDir = File(application.cacheDir, "brand_logos").apply { mkdirs() }
-    private val logoMemoryCache = ConcurrentHashMap<String, Bitmap>()
-    private val pendingLogoDomains = ConcurrentHashMap.newKeySet<String>()
-    private var periodicSyncJob: Job? = null
 
-    private val _uiState = MutableStateFlow(
-        MailUiState(
-            accounts = storage.loadAccounts(),
-            customization = storage.loadCustomization()
-        )
-    )
+    private val repository = StorageRepository(application.applicationContext)
+    private val mailEngine = MailEngine(repository)
+
+    private val _uiState = MutableStateFlow(MailUiState())
     val uiState: StateFlow<MailUiState> = _uiState.asStateFlow()
 
+    private val pageSize = 25
+
     init {
-        refreshMonetColors()
-        loadOnlineWallpaperIfNeeded()
-        val initialAcc = _uiState.value.activeAccount
-        if (initialAcc != null) {
-            val cached = storage.loadCachedMessages(initialAcc.id, MailFolder.INBOX)
-            if (cached.isNotEmpty()) {
-                _uiState.update { it.copy(messages = cached) }
-                prefetchBrandLogos(cached)
-            }
-            refreshInbox(silentIfCached = cached.isNotEmpty())
-        }
-        restartAutoSyncTimer()
+        bootstrapFromOfflineStorage()
     }
 
-    fun onAppResumed() {
-        refreshMonetColors()
-        if (_uiState.value.activeAccount != null) {
-            refreshInbox(silentIfCached = _uiState.value.messages.isNotEmpty())
-        }
-        restartAutoSyncTimer()
-    }
+    private fun bootstrapFromOfflineStorage() {
+        val config = repository.loadConfig()
+        val accounts = repository.loadAccounts()
+        val activeId = repository.getActiveAccountId()
+        val activeAccount = accounts.firstOrNull { it.id == activeId } ?: accounts.firstOrNull()
 
-    private fun restartAutoSyncTimer() {
-        periodicSyncJob?.cancel()
-        val minutes = _uiState.value.customization.syncFrequency.intervalMinutes
-        if (minutes <= 0) return
-        periodicSyncJob = viewModelScope.launch {
-            while (isActive) {
-                delay(minutes * 60_000L)
-                if (_uiState.value.activeAccount != null && !_uiState.value.isLoading) {
-                    refreshInbox(silentIfCached = true)
-                }
-            }
-        }
-    }
-
-    fun refreshMonetColors() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            runCatching {
-                val wm = WallpaperManager.getInstance(getApplication())
-                val colors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                if (colors != null) {
-                    val primary = colors.primaryColor.toArgb().toLong() and 0xFFFFFFFFL
-                    val secondary = (colors.secondaryColor ?: colors.primaryColor).toArgb().toLong() and 0xFFFFFFFFL
-                    _uiState.update {
-                        it.copy(
-                            monetPrimaryHex = primary,
-                            monetBackgroundHex = secondary
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private fun loadOnlineWallpaperIfNeeded() {
-        val cfg = _uiState.value.customization
-        if (cfg.backgroundMode != BackgroundMode.ONLINE_IMAGE || cfg.onlineWallpaperUrl.isBlank()) return
-        val urlStr = cfg.onlineWallpaperUrl.trim()
-        viewModelScope.launch(Dispatchers.IO) {
-            val bmp = downloadOrLoadCachedBitmap(urlStr, "wallpaper_${urlStr.hashCode()}.jpg")
-            if (bmp != null) {
-                _uiState.update { it.copy(onlineWallpaperBitmap = bmp) }
-            }
-        }
-    }
-
-    private fun prefetchBrandLogos(messages: List<EmailMessage>) {
-        val domains = messages.map { it.senderDomain }
-            .filter { it.isNotBlank() && !isGenericFreeMailDomain(it) }
-            .distinct()
-            .take(18)
-
-        for (domain in domains) {
-            if (logoMemoryCache.containsKey(domain) || !pendingLogoDomains.add(domain)) continue
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val bmp = downloadOrLoadCachedBitmap(
-                        "https://logo.clearbit.com/$domain",
-                        "logo_${domain}.png"
-                    ) ?: downloadOrLoadCachedBitmap(
-                        "https://www.google.com/s2/favicons?domain=$domain&sz=128",
-                        "fav_${domain}.png"
-                    )
-                    if (bmp != null) {
-                        logoMemoryCache[domain] = bmp
-                        _uiState.update { it.copy(brandLogos = logoMemoryCache.toMap()) }
-                    }
-                } finally {
-                    pendingLogoDomains.remove(domain)
-                }
-            }
-        }
-    }
-
-    private fun isGenericFreeMailDomain(domain: String): Boolean {
-        return domain in setOf(
-            "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.co.uk",
-            "live.com", "icloud.com", "me.com", "yahoo.com", "yahoo.co.uk", "aol.com"
-        )
-    }
-
-    private fun downloadOrLoadCachedBitmap(urlString: String, fileName: String): Bitmap? {
-        return runCatching {
-            val diskFile = File(logoDiskDir, fileName)
-            if (diskFile.exists() && diskFile.length() > 100) {
-                BitmapFactory.decodeFile(diskFile.absolutePath)?.let { return it }
-            }
-            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 6000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "GlassMail-Android/1.0")
-            }
-            if (conn.responseCode in 200..299) {
-                val bytes = conn.inputStream.use { it.readBytes() }
-                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                if (decoded != null) {
-                    diskFile.writeBytes(bytes)
-                    return decoded
-                }
-            }
-            null
-        }.getOrNull()
-    }
-
-    fun refreshInbox(silentIfCached: Boolean = false) {
-        val account = _uiState.value.activeAccount ?: return
-        val folder = _uiState.value.currentFolder
-        val autoFilter = _uiState.value.customization.autoFilterSpam
-
-        viewModelScope.launch {
+        if (activeAccount != null) {
+            val (cachedMsgs, totalCount) = repository.loadCachedMessages(activeAccount.id, MailFolder.INBOX)
+            val processed = applyCategoryRules(cachedMsgs, config)
             _uiState.update {
                 it.copy(
-                    isLoading = !silentIfCached && it.messages.isEmpty(),
-                    isBackgroundSyncing = true,
-                    errorBanner = null
+                    config = config,
+                    accounts = accounts,
+                    activeAccount = activeAccount,
+                    messages = processed,
+                    catchUpMessages = buildCatchUpList(processed),
+                    currentImapOffset = processed.size,
+                    hasMoreOlderEmails = totalCount > processed.size
                 )
             }
-            val result = engine.fetchMessages(account, folder, limit = 25)
-            result.fold(
-                onSuccess = { (list, hasMore) ->
-                    storage.saveCachedMessages(account.id, folder, list)
-                    prefetchBrandLogos(list)
-
-                    if (folder == MailFolder.INBOX && autoFilter) {
-                        val detectedSpam = list.filter { it.isAutoFlaggedSpam }
-                        val cleanInbox = list.filterNot { it.isAutoFlaggedSpam }
-                        _uiState.update {
-                            it.copy(
-                                messages = cleanInbox,
-                                autoSortedSpam = detectedSpam,
-                                hasMoreHistory = hasMore,
-                                isLoading = false,
-                                isBackgroundSyncing = false,
-                                statusToast = if (detectedSpam.isNotEmpty()) {
-                                    "Auto-sorted ${detectedSpam.size} spam email${if (detectedSpam.size > 1) "s" else ""}"
-                                } else it.statusToast
-                            )
-                        }
-                        detectedSpam.forEach { spamMsg ->
-                            launch { engine.applyMessageAction(account, spamMsg, SwipeAction.SPAM) }
-                        }
-                    } else {
-                        _uiState.update {
-                            it.copy(
-                                messages = list,
-                                hasMoreHistory = hasMore,
-                                isLoading = false,
-                                isBackgroundSyncing = false
-                            )
-                        }
-                    }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            isBackgroundSyncing = false,
-                            errorBanner = err.localizedMessage ?: "Failed to sync ${folder.label}"
-                        )
-                    }
-                }
-            )
+            refreshCurrentFolder(silent = true)
+        } else {
+            _uiState.update {
+                it.copy(
+                    config = config,
+                    accounts = emptyList(),
+                    activeAccount = null
+                )
+            }
         }
     }
 
-    fun loadMoreHistory() {
+    // --- Smart Background Removal & Brand Color Extraction ---
+
+    /**
+     * Inspects corner and border pixels of downloaded brand icons (e.g. Monzo, Zilch, PayPal, Amazon),
+     * runs a border flood-fill with 1px anti-aliased edge feathering to strip white or solid-square
+     * surrounds, and returns a clean transparent Bitmap.
+     */
+    fun removeSolidBackgroundSmart(source: Bitmap): Bitmap {
+        val w = source.width
+        val h = source.height
+        if (w < 4 || h < 4) return source
+
+        val argbBitmap = source.copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(w * h)
+        argbBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        // Sample 4 corners + midpoints of each edge to find dominant solid surround color
+        val sampleCoords = listOf(
+            0 to 0, (w - 1) to 0, 0 to (h - 1), (w - 1) to (h - 1),
+            (w / 2) to 0, (w / 2) to (h - 1), 0 to (h / 2), (w - 1) to (h / 2)
+        )
+
+        val opaqueSamples = sampleCoords.mapNotNull { (x, y) ->
+            val c = pixels[y * w + x]
+            if (Color.alpha(c) > 220) c else null
+        }
+        // Already transparent around borders
+        if (opaqueSamples.size < 5) return argbBitmap
+
+        // Pick reference border color (most consistent corner color)
+        val refColor = opaqueSamples.maxByOrNull { candidate ->
+            opaqueSamples.count { colorDistance(candidate, it) < 22f }
+        } ?: return argbBitmap
+
+        val matchingCorners = opaqueSamples.count { colorDistance(refColor, it) < 28f }
+        if (matchingCorners < 5) {
+            // Border isn't a uniform solid square (e.g. full-bleed circular/rounded icon)
+            return argbBitmap
+        }
+
+        val visited = BooleanArray(w * h)
+        val removed = BooleanArray(w * h)
+        val queue = ArrayDeque<Int>()
+        val fillThreshold = 36f
+
+        fun enqueueIfMatches(x: Int, y: Int) {
+            if (x !in 0 until w || y !in 0 until h) return
+            val idx = y * w + x
+            if (visited[idx]) return
+            visited[idx] = true
+            val px = pixels[idx]
+            if (Color.alpha(px) == 0 || colorDistance(refColor, px) <= fillThreshold) {
+                removed[idx] = true
+                pixels[idx] = Color.TRANSPARENT
+                queue.add(idx)
+            }
+        }
+
+        for (x in 0 until w) {
+            enqueueIfMatches(x, 0)
+            enqueueIfMatches(x, h - 1)
+        }
+        for (y in 0 until h) {
+            enqueueIfMatches(0, y)
+            enqueueIfMatches(w - 1, y)
+        }
+
+        val dx = intArrayOf(-1, 1, 0, 0)
+        val dy = intArrayOf(0, 0, -1, 1)
+
+        while (queue.isNotEmpty()) {
+            val curr = queue.removeFirst()
+            val cx = curr % w
+            val cy = curr / w
+            for (dir in 0 until 4) {
+                enqueueIfMatches(cx + dx[dir], cy + dy[dir])
+            }
+        }
+
+        // 1px anti-aliased edge feathering on foreground pixels touching removed background
+        val featherMaxDist = 68f
+        for (y in 1 until (h - 1)) {
+            for (x in 1 until (w - 1)) {
+                val idx = y * w + x
+                if (removed[idx]) continue
+                val touchesRemoved = removed[idx - 1] || removed[idx + 1] || removed[idx - w] || removed[idx + w]
+                if (touchesRemoved) {
+                    val px = pixels[idx]
+                    val dist = colorDistance(refColor, px)
+                    if (dist < featherMaxDist) {
+                        val factor = ((dist - fillThreshold) / (featherMaxDist - fillThreshold)).coerceIn(0.15f, 1f)
+                        val newAlpha = (Color.alpha(px) * factor).toInt().coerceIn(0, 255)
+                        pixels[idx] = Color.argb(newAlpha, Color.red(px), Color.green(px), Color.blue(px))
+                    }
+                }
+            }
+        }
+
+        argbBitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        return argbBitmap
+    }
+
+    fun extractVibrantBrandColor(bitmap: Bitmap): String {
+        val w = bitmap.width
+        val h = bitmap.height
+        val hsv = FloatArray(3)
+        var bestScore = -1f
+        var bestColor = Color.parseColor("#38BDF8")
+
+        val stepX = max(1, w / 32)
+        val stepY = max(1, h / 32)
+
+        for (y in 0 until h step stepY) {
+            for (x in 0 until w step stepX) {
+                val px = bitmap.getPixel(x, y)
+                if (Color.alpha(px) < 180) continue
+                Color.colorToHSV(px, hsv)
+                val saturation = hsv[1]
+                val value = hsv[2]
+                // Penalize near-white and near-black pixels
+                if (value < 0.18f || (saturation < 0.15f && value > 0.85f)) continue
+                val score = saturation * 1.4f + (1f - abs(value - 0.65f))
+                if (score > bestScore) {
+                    bestScore = score
+                    bestColor = px
+                }
+            }
+        }
+        return String.format("#%06X", 0xFFFFFF and bestColor)
+    }
+
+    private fun colorDistance(c1: Int, c2: Int): Float {
+        val dr = (Color.red(c1) - Color.red(c2)).toFloat()
+        val dg = (Color.green(c1) - Color.green(c2)).toFloat()
+        val db = (Color.blue(c1) - Color.blue(c2)).toFloat()
+        return sqrt(dr * dr + dg * dg + db * db)
+    }
+
+    private suspend fun fetchAndCacheBrandLogos(messages: List<EmailMessage>): List<EmailMessage> =
+        withContext(Dispatchers.IO) {
+            val updated = messages.toMutableList()
+            val domainsToFetch = messages
+                .map { it.senderDomain }
+                .filter { it.isNotBlank() && it !in setOf("gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com") }
+                .distinct()
+
+            for (domain in domainsToFetch) {
+                var cached = repository.getCachedBrandLogo(domain)
+                if (cached == null) {
+                    val downloaded = downloadFaviconBitmap(domain)
+                    if (downloaded != null) {
+                        val cleaned = removeSolidBackgroundSmart(downloaded)
+                        val vibrantHex = extractVibrantBrandColor(cleaned)
+                        cached = repository.saveProcessedBrandLogo(domain, cleaned, vibrantHex)
+                    }
+                }
+                if (cached != null) {
+                    for (i in updated.indices) {
+                        if (updated[i].senderDomain == domain) {
+                            updated[i] = updated[i].copy(
+                                brandColorHex = cached.vibrantColorHex,
+                                logoLocalPath = cached.localPngPath
+                            )
+                        }
+                    }
+                }
+            }
+            updated
+        }
+
+    private fun downloadFaviconBitmap(domain: String): Bitmap? {
+        val urls = listOf(
+            "https://logo.clearbit.com/$domain?size=128",
+            "https://www.google.com/s2/favicons?domain=$domain&sz=128"
+        )
+        for (u in urls) {
+            val bmp = runCatching {
+                val conn = (URL(u).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val stream = conn.inputStream
+                val decoded = BitmapFactory.decodeStream(stream)
+                conn.disconnect()
+                decoded
+            }.getOrNull()
+            if (bmp != null && bmp.width >= 16 && bmp.height >= 16) return bmp
+        }
+        return null
+    }
+
+    // --- Rich HTML Email Preparation (Resolving cid: Inline Images in DOM Order) ---
+
+    fun buildRenderableHtml(message: EmailMessage): String {
+        var html = message.htmlBody ?: "<pre style='white-space:pre-wrap;font-family:sans-serif;'>${
+            message.plainBody.replace("<", "&lt;").replace(">", "&gt;")
+        }</pre>"
+
+        for (inline in message.inlineImages) {
+            val dataUri = "data:${inline.mimeType};base64,${inline.base64Data}"
+            html = html
+                .replace("cid:${inline.contentId}", dataUri, ignoreCase = true)
+        }
+
+        val wrapperCss = """
+            <style>
+                html, body {
+                    margin: 0;
+                    padding: 12px;
+                    font-family: -apple-system, Roboto, sans-serif;
+                    font-size: 15px;
+                    line-height: 1.5;
+                    color: #F8FAFC;
+                    background-color: transparent !important;
+                    word-wrap: break-word;
+                    overflow-x: hidden;
+                }
+                img {
+                    max-width: 100% !important;
+                    height: auto !important;
+                    border-radius: 8px;
+                }
+                table {
+                    max-width: 100% !important;
+                    border-collapse: collapse;
+                }
+                a {
+                    color: #38BDF8;
+                }
+            </style>
+        """.trimIndent()
+
+        return if (html.contains("<head>", ignoreCase = true)) {
+            html.replaceFirst(Regex("<head>", RegexOption.IGNORE_CASE), "<head>$wrapperCss")
+        } else {
+            "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width, initial-scale=1.0'>$wrapperCss</head><body>$html</body></html>"
+        }
+    }
+
+    // --- Sync & Pagination ---
+
+    fun refreshCurrentFolder(silent: Boolean = false) {
+        val account = _uiState.value.activeAccount ?: return
+        val folder = _uiState.value.activeFolder
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(isRefreshing = true, statusBannerMessage = null) }
+            }
+            val result = runCatching {
+                mailEngine.fetchFolderMessages(account, folder, offset = 0, pageSize = pageSize)
+            }
+            result.onSuccess { batch ->
+                val withLogos = fetchAndCacheBrandLogos(batch.messages)
+                val finalMessages = applyCategoryRules(withLogos, _uiState.value.config)
+                repository.saveCachedMessages(account.id, folder, finalMessages, batch.totalRemoteCount)
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        isOfflineMode = false,
+                        messages = finalMessages,
+                        catchUpMessages = buildCatchUpList(finalMessages),
+                        currentImapOffset = finalMessages.size,
+                        hasMoreOlderEmails = batch.hasMoreOlder
+                    )
+                }
+                if (!silent) playGlassSound(GlassSoundType.REFRESH_DONE)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        isOfflineMode = true,
+                        statusBannerMessage = "Offline mode: showing cached mail (${err.localizedMessage ?: "No connection"})"
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadOlderEmails() {
         val state = _uiState.value
         val account = state.activeAccount ?: return
-        if (state.isLoadingMore || !state.hasMoreHistory) return
-        val oldestMsgNum = state.messages.minOfOrNull { it.messageNumber } ?: return
+        if (state.isLoadingOlder || !state.hasMoreOlderEmails) return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMore = true) }
-            val result = engine.fetchMessages(
-                account = account,
-                targetFolder = state.currentFolder,
-                limit = 25,
-                olderThanMessageNumber = oldestMsgNum
-            )
-            result.fold(
-                onSuccess = { (olderList, hasMore) ->
-                    val merged = (_uiState.value.messages + olderList).distinctBy { it.uid }
-                    storage.saveCachedMessages(account.id, state.currentFolder, merged)
-                    prefetchBrandLogos(olderList)
-                    _uiState.update {
-                        it.copy(
-                            messages = merged,
-                            hasMoreHistory = hasMore,
-                            isLoadingMore = false
-                        )
-                    }
-                },
-                onFailure = {
-                    _uiState.update { it.copy(isLoadingMore = false) }
+            _uiState.update { it.copy(isLoadingOlder = true) }
+            val result = runCatching {
+                mailEngine.fetchFolderMessages(
+                    account = account,
+                    folderType = state.activeFolder,
+                    offset = state.currentImapOffset,
+                    pageSize = pageSize
+                )
+            }
+            result.onSuccess { batch ->
+                val withLogos = fetchAndCacheBrandLogos(batch.messages)
+                val merged = (state.messages + applyCategoryRules(withLogos, state.config))
+                    .distinctBy { it.uid }
+                repository.saveCachedMessages(account.id, state.activeFolder, merged, batch.totalRemoteCount)
+                _uiState.update {
+                    it.copy(
+                        isLoadingOlder = false,
+                        messages = merged,
+                        catchUpMessages = buildCatchUpList(merged),
+                        currentImapOffset = merged.size,
+                        hasMoreOlderEmails = batch.hasMoreOlder
+                    )
                 }
-            )
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        isLoadingOlder = false,
+                        statusBannerMessage = "Could not load older emails"
+                    )
+                }
+            }
         }
     }
+
+    // --- User Identity Pill & Account Management ---
+
+    fun cycleAccount(direction: Int) {
+        val accounts = _uiState.value.accounts
+        if (accounts.size <= 1) return
+        val currentIdx = accounts.indexOfFirst { it.id == _uiState.value.activeAccount?.id }.coerceAtLeast(0)
+        val nextIdx = (currentIdx + direction + accounts.size) % accounts.size
+        selectAccount(accounts[nextIdx])
+        triggerHapticTick(0.8f)
+        playGlassSound(GlassSoundType.SWITCH_TICK)
+    }
+
+    fun selectAccount(account: MailAccount) {
+        repository.setActiveAccountId(account.id)
+        val folder = _uiState.value.activeFolder
+        val (cached, total) = repository.loadCachedMessages(account.id, folder)
+        val processed = applyCategoryRules(cached, _uiState.value.config)
+        _uiState.update {
+            it.copy(
+                activeAccount = account,
+                messages = processed,
+                catchUpMessages = buildCatchUpList(processed),
+                currentImapOffset = processed.size,
+                hasMoreOlderEmails = total > processed.size,
+                selectedMessage = null
+            )
+        }
+        refreshCurrentFolder(silent = true)
+    }
+
+    fun addOrUpdateAccount(account: MailAccount) {
+        val current = _uiState.value.accounts.toMutableList()
+        val existingIdx = current.indexOfFirst { it.id == account.id }
+        if (existingIdx >= 0) {
+            current[existingIdx] = account
+        } else {
+            current.add(account)
+        }
+        repository.saveAccounts(current)
+        _uiState.update { it.copy(accounts = current) }
+        selectAccount(account)
+    }
+
+    // --- Folder, Filter, Search, Reader & Actions ---
 
     fun selectFolder(folder: MailFolder) {
-        val account = _uiState.value.activeAccount
-        val cached = if (account != null) storage.loadCachedMessages(account.id, folder) else emptyList()
-        _uiState.update {
-            it.copy(
-                currentFolder = folder,
-                currentSubBox = InboxSubBox.ALL,
-                selectedMessage = null,
-                messages = cached,
-                errorBanner = null
-            )
-        }
-        if (cached.isNotEmpty()) prefetchBrandLogos(cached)
-        refreshInbox(silentIfCached = cached.isNotEmpty())
-    }
-
-    fun selectSubBox(subBox: InboxSubBox) {
-        val account = _uiState.value.activeAccount
-        val cached = if (account != null && _uiState.value.currentFolder != MailFolder.INBOX) {
-            storage.loadCachedMessages(account.id, MailFolder.INBOX)
-        } else {
-            _uiState.value.messages
-        }
-        _uiState.update {
-            it.copy(
-                currentFolder = MailFolder.INBOX,
-                currentSubBox = subBox,
-                selectedMessage = null,
-                messages = cached,
-                statusToast = if (subBox != InboxSubBox.ALL) "Box: ${subBox.label}" else null
-            )
-        }
-        if (_uiState.value.currentFolder != MailFolder.INBOX) {
-            refreshInbox(silentIfCached = cached.isNotEmpty())
-        }
-    }
-
-    fun setFilter(filter: InboxFilter) {
-        _uiState.update { it.copy(activeFilter = filter) }
-    }
-
-    fun togglePeriodCollapse(periodKey: String) {
-        _uiState.update { state ->
-            val next = if (state.collapsedPeriods.contains(periodKey)) {
-                state.collapsedPeriods - periodKey
-            } else {
-                state.collapsedPeriods + periodKey
-            }
-            state.copy(collapsedPeriods = next)
-        }
-    }
-
-    fun toggleBundleExpand(bundleKey: String) {
-        _uiState.update { state ->
-            val next = if (state.expandedBundles.contains(bundleKey)) {
-                state.expandedBundles - bundleKey
-            } else {
-                state.expandedBundles + bundleKey
-            }
-            state.copy(expandedBundles = next)
-        }
-    }
-
-    fun switchAccount(index: Int) {
-        val size = _uiState.value.accounts.size
-        if (size == 0) return
-        val wrapped = ((index % size) + size) % size
-        engine.closePool()
-        val nextAcc = _uiState.value.accounts[wrapped]
-        val cached = storage.loadCachedMessages(nextAcc.id, MailFolder.INBOX)
-        _uiState.update {
-            it.copy(
-                activeAccountIndex = wrapped,
-                currentFolder = MailFolder.INBOX,
-                currentSubBox = InboxSubBox.ALL,
-                showAccountModal = false,
-                selectedMessage = null,
-                messages = cached,
-                autoSortedSpam = emptyList()
-            )
-        }
-        if (cached.isNotEmpty()) prefetchBrandLogos(cached)
-        refreshInbox(silentIfCached = cached.isNotEmpty())
-    }
-
-    fun cycleAccount(delta: Int) {
-        val size = _uiState.value.accounts.size
-        if (size <= 1) return
-        switchAccount(_uiState.value.activeAccountIndex + delta)
-    }
-
-    fun updateActiveAccountName(newName: String) {
-        val trimmed = newName.trim()
-        if (trimmed.isEmpty()) return
-        val idx = _uiState.value.activeAccountIndex
-        val updated = _uiState.value.accounts.mapIndexed { index, acc ->
-            if (index == idx) acc.copy(displayName = trimmed) else acc
-        }
-        storage.saveAccounts(updated)
-        _uiState.update { it.copy(accounts = updated, statusToast = "Display name updated") }
-    }
-
-    fun addAccount(account: EmailAccount, onComplete: (Boolean, String?) -> Unit) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val check = engine.testConnection(account)
-            check.fold(
-                onSuccess = {
-                    val updated = _uiState.value.accounts + account
-                    storage.saveAccounts(updated)
-                    _uiState.update {
-                        it.copy(
-                            accounts = updated,
-                            activeAccountIndex = updated.lastIndex,
-                            showAddAccountDialog = false,
-                            showAccountModal = false,
-                            isLoading = false,
-                            statusToast = "Connected ${account.displayName}"
-                        )
-                    }
-                    refreshInbox()
-                    onComplete(true, null)
-                },
-                onFailure = { err ->
-                    _uiState.update { it.copy(isLoading = false) }
-                    onComplete(false, err.localizedMessage ?: "Connection failed. Check host & App Password.")
-                }
-            )
-        }
-    }
-
-    fun removeAccount(id: String) {
-        val updated = _uiState.value.accounts.filterNot { it.id == id }
-        storage.saveAccounts(updated)
-        engine.closePool()
-        _uiState.update {
-            it.copy(
-                accounts = updated,
-                activeAccountIndex = 0,
-                messages = emptyList(),
-                autoSortedSpam = emptyList()
-            )
-        }
-        if (updated.isNotEmpty()) refreshInbox()
-    }
-
-    fun triggerSwipeAction(message: EmailMessage, action: SwipeAction) {
-        if (action == SwipeAction.NONE) return
         val account = _uiState.value.activeAccount ?: return
-        _uiState.update { state ->
-            val updatedList = when (action) {
-                SwipeAction.NONE -> state.messages
-                SwipeAction.TOGGLE_READ -> state.messages.map {
-                    if (it.uid == message.uid) it.copy(isRead = !it.isRead) else it
-                }
-                SwipeAction.STAR -> state.messages.map {
-                    if (it.uid == message.uid) it.copy(isStarred = !it.isStarred) else it
-                }
-                SwipeAction.ARCHIVE, SwipeAction.DELETE, SwipeAction.SPAM ->
-                    state.messages.filterNot { it.uid == message.uid }
-            }
-            storage.saveCachedMessages(account.id, state.currentFolder, updatedList)
-            state.copy(
-                messages = updatedList,
-                autoSortedSpam = state.autoSortedSpam.filterNot { it.uid == message.uid },
-                statusToast = action.label
+        val (cached, total) = repository.loadCachedMessages(account.id, folder)
+        val processed = applyCategoryRules(cached, _uiState.value.config)
+        _uiState.update {
+            it.copy(
+                activeFolder = folder,
+                messages = processed,
+                catchUpMessages = buildCatchUpList(processed),
+                currentImapOffset = processed.size,
+                hasMoreOlderEmails = total > processed.size,
+                selectedMessage = null
             )
         }
+        triggerHapticTick(0.5f)
+        refreshCurrentFolder(silent = true)
+    }
 
-        viewModelScope.launch {
-            engine.applyMessageAction(account, message, action)
+    fun setActiveFilter(filter: FilterChipType) {
+        _uiState.update { it.copy(activeFilter = filter) }
+        triggerHapticTick(0.4f)
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun toggleSearchExpanded(expanded: Boolean? = null) {
+        _uiState.update {
+            val next = expanded ?: !it.isSearchExpanded
+            it.copy(isSearchExpanded = next, searchQuery = if (!next) "" else it.searchQuery)
         }
     }
 
     fun openMessage(message: EmailMessage) {
-        val account = _uiState.value.activeAccount
+        val updatedList = _uiState.value.messages.map {
+            if (it.uid == message.uid) it.copy(isRead = true) else it
+        }
         _uiState.update {
             it.copy(
-                selectedMessage = message,
-                isLoadingBody = !message.isBodyLoaded
-            )
-        }
-
-        if (!message.isRead && account != null) {
-            _uiState.update { state ->
-                val updated = state.messages.map {
-                    if (it.uid == message.uid) it.copy(isRead = true) else it
-                }
-                storage.saveCachedMessages(account.id, state.currentFolder, updated)
-                state.copy(messages = updated)
-            }
-            viewModelScope.launch {
-                engine.applyMessageAction(account, message, SwipeAction.TOGGLE_READ)
-            }
-        }
-
-        if (!message.isBodyLoaded && account != null) {
-            viewModelScope.launch {
-                val res = engine.fetchFullBody(account, message)
-                res.onSuccess { fullText ->
-                    _uiState.update { state ->
-                        val updatedMsg = message.copy(bodyText = fullText, isBodyLoaded = true)
-                        val updatedList = state.messages.map {
-                            if (it.uid == message.uid) updatedMsg else it
-                        }
-                        storage.saveCachedMessages(account.id, state.currentFolder, updatedList)
-                        state.copy(
-                            selectedMessage = if (state.selectedMessage?.uid == message.uid) updatedMsg else state.selectedMessage,
-                            messages = updatedList,
-                            isLoadingBody = false
-                        )
-                    }
-                }.onFailure {
-                    _uiState.update { it.copy(isLoadingBody = false) }
-                }
-            }
-        }
-    }
-
-    fun closeMessage() = _uiState.update { it.copy(selectedMessage = null, isLoadingBody = false) }
-
-    fun openCompose(to: String = "", subject: String = "", body: String = "") {
-        _uiState.update {
-            it.copy(
-                showComposeSheet = true,
-                composeTo = to,
-                composeSubject = subject,
-                composeBody = body
+                selectedMessage = message.copy(isRead = true),
+                showPlainTextInReader = false,
+                messages = updatedList,
+                catchUpMessages = buildCatchUpList(updatedList)
             )
         }
     }
 
-    fun closeCompose() = _uiState.update { it.copy(showComposeSheet = false) }
-
-    fun updateCompose(to: String? = null, subject: String? = null, body: String? = null) {
-        _uiState.update {
-            it.copy(
-                composeTo = to ?: it.composeTo,
-                composeSubject = subject ?: it.composeSubject,
-                composeBody = body ?: it.composeBody
-            )
-        }
+    fun closeReader() {
+        _uiState.update { it.copy(selectedMessage = null) }
     }
 
-    fun sendEmail() {
-        val state = _uiState.value
-        val account = state.activeAccount ?: return
-        if (state.composeTo.isBlank()) {
-            _uiState.update { it.copy(statusToast = "Enter a recipient email") }
-            return
+    fun togglePlainTextReader() {
+        _uiState.update { it.copy(showPlainTextInReader = !it.showPlainTextInReader) }
+        triggerHapticTick(0.45f)
+    }
+
+    fun toggleStar(message: EmailMessage) {
+        val account = _uiState.value.activeAccount ?: return
+        val nextStar = !message.isStarred
+        val updated = _uiState.value.messages.map {
+            if (it.uid == message.uid) it.copy(isStarred = nextStar) else it
         }
+        _uiState.update {
+            it.copy(
+                messages = updated,
+                selectedMessage = it.selectedMessage?.takeIf { sel -> sel.uid == message.uid }?.copy(isStarred = nextStar)
+            )
+        }
+        triggerHapticTick(0.6f)
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val res = engine.sendEmail(account, state.composeTo, state.composeSubject, state.composeBody)
-            res.fold(
-                onSuccess = {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            showComposeSheet = false,
-                            composeTo = "",
-                            composeSubject = "",
-                            composeBody = "",
-                            statusToast = "Email sent"
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorBanner = err.localizedMessage ?: "Failed to send email"
-                        )
-                    }
+            mailEngine.setMessageStarred(account, _uiState.value.activeFolder, message.uid, nextStar)
+        }
+    }
+
+    fun markNotSpam(message: EmailMessage) {
+        repository.addNotSpamSender(message.senderEmail)
+        val updated = _uiState.value.messages.map {
+            if (it.senderEmail.equals(message.senderEmail, ignoreCase = true)) {
+                it.copy(isSuspectedSpam = false, spamScore = 0, spamReasons = emptyList())
+            } else it
+        }
+        _uiState.update {
+            it.copy(
+                messages = updated,
+                selectedMessage = it.selectedMessage?.copy(isSuspectedSpam = false, spamScore = 0, spamReasons = emptyList()),
+                statusBannerMessage = "Marked ${message.senderName} as Not Spam"
+            )
+        }
+        triggerHapticTick(0.7f)
+    }
+
+    fun unsubscribeFromMessage(message: EmailMessage, onLaunchMailto: (String) -> Unit) {
+        triggerHapticTick(0.7f)
+        if (!message.unsubscribeUrl.isNullOrBlank()) {
+            viewModelScope.launch {
+                val ok = mailEngine.triggerOneClickUnsubscribe(message)
+                _uiState.update {
+                    it.copy(
+                        statusBannerMessage = if (ok) {
+                            "Unsubscribed from ${message.senderName}"
+                        } else {
+                            "Opened unsubscribe request for ${message.senderName}"
+                        }
+                    )
                 }
+            }
+        } else if (!message.unsubscribeMailto.isNullOrBlank()) {
+            onLaunchMailto(message.unsubscribeMailto)
+        }
+    }
+
+    fun copyKeyInfoToClipboard(info: ExtractedKeyInfo) {
+        val ctx = getApplication<Application>()
+        val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(info.label, info.value))
+        triggerHapticTick(0.65f)
+        playGlassSound(GlassSoundType.COPY_CHIME)
+        _uiState.update { it.copy(statusBannerMessage = "Copied ${info.label}: ${info.value}") }
+    }
+
+    fun sendEmail(to: String, subject: String, body: String) {
+        val account = _uiState.value.activeAccount ?: return
+        viewModelScope.launch {
+            val res = mailEngine.sendEmail(account, to, subject, body)
+            res.onSuccess {
+                playGlassSound(GlassSoundType.SEND_WHOOSH)
+                triggerHapticTick(0.9f)
+                _uiState.update {
+                    it.copy(
+                        isComposerOpen = false,
+                        replyTarget = null,
+                        statusBannerMessage = "Sent to $to"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(statusBannerMessage = "Send failed: ${err.localizedMessage}")
+                }
+            }
+        }
+    }
+
+    // --- Liquid Glass Studio & Customization ---
+
+    fun openStudio(initialTab: Int = 0) {
+        _uiState.update { it.copy(isStudioOpen = true, studioInitialTab = initialTab) }
+        triggerHapticTick(0.5f)
+    }
+
+    fun closeStudio() {
+        _uiState.update { it.copy(isStudioOpen = false) }
+    }
+
+    fun openComposer(replyTo: EmailMessage? = null) {
+        _uiState.update { it.copy(isComposerOpen = true, replyTarget = replyTo) }
+    }
+
+    fun closeComposer() {
+        _uiState.update { it.copy(isComposerOpen = false, replyTarget = null) }
+    }
+
+    fun updateConfig(transform: (LiquidGlassConfig) -> LiquidGlassConfig) {
+        val updatedConfig = transform(_uiState.value.config)
+        repository.saveConfig(updatedConfig)
+        _uiState.update {
+            it.copy(
+                config = updatedConfig,
+                messages = applyCategoryRules(it.messages, updatedConfig)
             )
         }
     }
 
-    fun updateSearch(query: String) = _uiState.update { it.copy(searchQuery = query) }
-    fun toggleAccountModal(show: Boolean) = _uiState.update { it.copy(showAccountModal = show) }
-    fun toggleAddAccountDialog(show: Boolean) = _uiState.update { it.copy(showAddAccountDialog = show) }
-    fun toggleSettingsSheet(show: Boolean) = _uiState.update { it.copy(showSettingsSheet = show) }
-    fun clearToast() = _uiState.update { it.copy(statusToast = null) }
+    fun dismissBanner() {
+        _uiState.update { it.copy(statusBannerMessage = null) }
+    }
 
-    fun updateCustomization(transform: (UiCustomization) -> UiCustomization) {
-        val prev = _uiState.value.customization
-        val updated = transform(prev)
-        storage.saveCustomization(updated)
-        _uiState.update { it.copy(customization = updated) }
-        if (prev.syncFrequency != updated.syncFrequency) {
-            restartAutoSyncTimer()
+    fun loadCachedLogoBitmap(path: String?): Bitmap? = repository.loadLogoBitmap(path)
+
+    // --- Filtering & Rule Helpers ---
+
+    fun getFilteredMessages(): List<EmailMessage> {
+        val state = _uiState.value
+        val q = state.searchQuery.trim().lowercase()
+        return state.messages.filter { msg ->
+            val matchesFolder = when (state.activeFolder) {
+                MailFolder.STARRED -> msg.isStarred
+                MailFolder.CATCH_UP -> !msg.isRead || msg.keyInfoList.isNotEmpty()
+                else -> true
+            }
+            val matchesChip = when (state.activeFilter) {
+                FilterChipType.ALL -> true
+                FilterChipType.UNREAD -> !msg.isRead
+                FilterChipType.STARRED -> msg.isStarred
+                FilterChipType.VERIFICATION -> msg.keyInfoList.any { it.type == KeyInfoType.VERIFICATION_CODE }
+                FilterChipType.PARCELS -> msg.keyInfoList.any { it.type == KeyInfoType.PARCEL_TRACKING }
+                FilterChipType.PAYMENTS -> msg.keyInfoList.any { it.type == KeyInfoType.PAYMENT_AMOUNT }
+                FilterChipType.BOOKINGS -> msg.keyInfoList.any { it.type == KeyInfoType.BOOKING }
+                FilterChipType.ATTACHMENTS -> msg.attachments.isNotEmpty()
+            }
+            val matchesQuery = q.isEmpty() ||
+                msg.subject.lowercase().contains(q) ||
+                msg.senderName.lowercase().contains(q) ||
+                msg.senderEmail.lowercase().contains(q) ||
+                msg.snippet.lowercase().contains(q)
+            matchesFolder && matchesChip && matchesQuery
         }
-        if (updated.backgroundMode == BackgroundMode.MONET) {
-            refreshMonetColors()
+    }
+
+    private fun buildCatchUpList(messages: List<EmailMessage>): List<EmailMessage> =
+        messages.filter { !it.isRead || it.keyInfoList.isNotEmpty() }.take(8)
+
+    private fun applyCategoryRules(messages: List<EmailMessage>, config: LiquidGlassConfig): List<EmailMessage> {
+        val activeRules = config.categoryRules.filter { it.enabled && it.senderOrKeywordPattern.isNotBlank() }
+        if (activeRules.isEmpty()) return messages
+        return messages.map { msg ->
+            val matchedRule = activeRules.firstOrNull { rule ->
+                val pat = rule.senderOrKeywordPattern.lowercase()
+                msg.senderEmail.lowercase().contains(pat) ||
+                    msg.senderName.lowercase().contains(pat) ||
+                    msg.subject.lowercase().contains(pat)
+            }
+            if (matchedRule != null) msg.copy(folder = matchedRule.targetFolder) else msg
         }
-        if (updated.backgroundMode == BackgroundMode.ONLINE_IMAGE &&
-            (prev.backgroundMode != BackgroundMode.ONLINE_IMAGE || prev.onlineWallpaperUrl != updated.onlineWallpaperUrl)
-        ) {
-            loadOnlineWallpaperIfNeeded()
+    }
+
+    // --- Haptic & Audio Feedback ---
+
+    enum class GlassSoundType {
+        PULL_TICK,
+        REFRESH_DONE,
+        SWITCH_TICK,
+        COPY_CHIME,
+        SEND_WHOOSH
+    }
+
+    fun triggerHapticTick(multiplier: Float = 1f) {
+        val intensity = (_uiState.value.config.vibrationIntensity * multiplier).coerceIn(0f, 1f)
+        if (intensity <= 0.02f) return
+        val ctx = getApplication<Application>()
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val mgr = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            mgr?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        } ?: return
+
+        val amplitude = (intensity * 255).toInt().coerceIn(1, 255)
+        val durationMs = (12 + intensity * 18).toLong()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(durationMs)
+        }
+    }
+
+    fun playGlassSound(type: GlassSoundType) {
+        if (!_uiState.value.config.soundEffectsEnabled) return
+        runCatching {
+            val toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+            val tone = when (type) {
+                GlassSoundType.PULL_TICK -> ToneGenerator.TONE_PROP_BEEP
+                GlassSoundType.REFRESH_DONE -> ToneGenerator.TONE_PROP_ACK
+                GlassSoundType.SWITCH_TICK -> ToneGenerator.TONE_PROP_BEEP2
+                GlassSoundType.COPY_CHIME -> ToneGenerator.TONE_PROP_ACK
+                GlassSoundType.SEND_WHOOSH -> ToneGenerator.TONE_PROP_PROMPT
+            }
+            toneGen.startTone(tone, 55)
         }
     }
 }

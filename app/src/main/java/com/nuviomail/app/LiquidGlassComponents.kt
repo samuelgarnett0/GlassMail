@@ -1,70 +1,78 @@
 package com.nuviomail.app
 
+import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedContent
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.AllInbox
-import androidx.compose.material.icons.rounded.Create
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Drafts
 import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.MarkEmailUnread
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ReportGmailerrorred
-import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Unsubscribe
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -74,323 +82,320 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
+import androidx.compose.ui.viewinterop.AndroidView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-object NuvioTokens {
-    val BgDeep = Color(0xFF070B0E)
-    val BgAmoled = Color(0xFF000000)
-    val GlassBase = Color(0xFF13191D)
-    val GlassElevated = Color(0xFF1C242A)
-    val BorderSubtle = Color(0xFF28333B)
-    val BorderActive = Color(0xFF475A66)
-    val TextPrimary = Color(0xFFF6F9FB)
-    val TextSecondary = Color(0xFFC2CBD2)
-    val TextMuted = Color(0xFF8E9AA3)
-    val Success = Color(0xFF66BB6A)
-    val Warning = Color(0xFFFFC857)
-    val Danger = Color(0xFFE36A8A)
-    val Info = Color(0xFF42A5F5)
+val DangerRedGlow = Color(0xFFFF2E4C)
+val GlassCyanRim = Color(0xFF00F0FF)
+val GlassVioletRim = Color(0xFFB84DFF)
 
-    val AccentPresets = listOf(
-        "Arctic Cyan" to 0xFF38BDF8,
-        "Emerald" to 0xFF34D399,
-        "Amethyst" to 0xFFA78BFA,
-        "Crimson Rose" to 0xFFFB7185,
-        "Solar Gold" to 0xFFFBBF24
-    )
-
-    val GradientPresets = listOf(
-        GradientPreset("aurora", "Midnight Aurora", listOf(0xFF061A26, 0xFF0E3B43, 0xFF1E1B4B)),
-        GradientPreset("sunset", "Cyber Sunset", listOf(0xFF2B091C, 0xFF4C1D3D, 0xFF1E1326)),
-        GradientPreset("ocean", "Abyssal Ocean", listOf(0xFF040D1A, 0xFF0A2E46, 0xFF06141F)),
-        GradientPreset("forest", "Emerald Mist", listOf(0xFF051A14, 0xFF0F3D2E, 0xFF081412)),
-        GradientPreset("velvet", "Royal Velvet", listOf(0xFF140926, 0xFF2E1065, 0xFF0B0714))
-    )
-
-    val OnlineWallpapers = listOf(
-        OnlineWallpaperPreset("nebula", "Deep Nebula", "https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?w=1080&q=80"),
-        OnlineWallpaperPreset("waves", "Liquid Waves", "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1080&q=80"),
-        OnlineWallpaperPreset("peaks", "Twilight Peaks", "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1080&q=80"),
-        OnlineWallpaperPreset("prism", "Glass Prism", "https://images.unsplash.com/photo-1557672172-298e090bd0f1?w=1080&q=80")
-    )
+fun parseSafeColor(hex: String?, fallback: Color = Color(0xFF38BDF8)): Color {
+    if (hex.isNullOrBlank()) return fallback
+    return runCatching {
+        Color(android.graphics.Color.parseColor(hex))
+    }.getOrDefault(fallback)
 }
 
-@Composable
-fun LiquidGlassCard(
-    modifier: Modifier = Modifier,
-    customization: UiCustomization,
-    effectiveAccentHex: Long = customization.accentColorHex,
-    opacityOverride: Float? = null,
-    isHighlighted: Boolean = false,
-    watermarkBitmap: Bitmap? = null,
-    onClick: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val accent = Color(effectiveAccentHex)
-    val shape = RoundedCornerShape(customization.cornerRadiusDp.dp)
-    val alpha = (opacityOverride ?: customization.glassOpacity).coerceIn(0.25f, 0.98f)
+fun folderIcon(folder: MailFolder): ImageVector = when (folder) {
+    MailFolder.INBOX -> Icons.Rounded.Inbox
+    MailFolder.CATCH_UP -> Icons.Rounded.AutoAwesome
+    MailFolder.STARRED -> Icons.Rounded.Star
+    MailFolder.SENT -> Icons.AutoMirrored.rounded.Send
+    MailFolder.DRAFTS -> Icons.Rounded.Drafts
+    MailFolder.ARCHIVE -> Icons.Rounded.Archive
+    MailFolder.SPAM -> Icons.Rounded.ReportGmailerrorred
+    MailFolder.TRASH -> Icons.Rounded.DeleteOutline
+}
 
-    val glassGradient = Brush.verticalGradient(
-        colors = listOf(
-            NuvioTokens.GlassElevated.copy(alpha = alpha),
-            NuvioTokens.GlassBase.copy(alpha = (alpha * 0.90f).coerceAtMost(1f))
-        )
+// --- 1. Fun Pull-Down-to-Refresh Liquid Glass Banner ---
+
+@Composable
+fun PullToRefreshGlassBanner(
+    pullOffsetPx: Float,
+    thresholdPx: Float,
+    isRefreshing: Boolean
+) {
+    val progress = (pullOffsetPx / thresholdPx).coerceIn(0f, 1.4f)
+    val visible = isRefreshing || pullOffsetPx > 6f
+    if (!visible) return
+
+    val animatedHeight by animateDpAsState(
+        targetValue = if (isRefreshing) 54.dp else (progress * 52f).coerceIn(0f, 68f).dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+        label = "pullBannerHeight"
+    )
+    val rotation by animateFloatAsState(
+        targetValue = if (isRefreshing) 360f else progress * 240f,
+        label = "pullSpinnerRotation"
     )
 
-    val borderBrush = if (isHighlighted) {
-        Brush.linearGradient(
-            colors = listOf(
-                accent.copy(alpha = 0.72f),
-                Color.White.copy(alpha = 0.22f),
-                NuvioTokens.BorderActive.copy(alpha = 0.45f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(animatedHeight),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = Color(0x381E293B),
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(listOf(GlassCyanRim, Color.White.copy(alpha = 0.7f), GlassVioletRim))
             )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.20f),
-                NuvioTokens.BorderSubtle.copy(alpha = 0.75f)
-            )
-        )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Refreshing",
+                    tint = GlassCyanRim,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(rotation)
+                )
+                Text(
+                    text = when {
+                        isRefreshing -> "Syncing Liquid Inbox…"
+                        progress >= 1f -> "Release to Sync"
+                        else -> "Pull to Refresh"
+                    },
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
+}
+
+// --- 2. User Identity Pill (Pic + Name / Name Only / Pic Only, Swipe Account Switch, Tap -> Studio) ---
+
+@Composable
+fun UserIdentityGlassPill(
+    account: MailAccount?,
+    style: UserPillStyle,
+    onTapOpenStudio: () -> Unit,
+    onSwipeCycleAccount: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+    val accent = parseSafeColor(account?.accentColorHex)
+    val displayName = account?.displayName?.ifBlank { account.email.substringBefore("@") } ?: "Add Account"
+    val initial = displayName.firstOrNull()?.uppercase() ?: "+"
 
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(glassGradient)
-            .border(BorderStroke(1.dp, borderBrush), shape)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-    ) {
-        if (watermarkBitmap != null && customization.showBrandWatermarks) {
-            Image(
-                bitmap = watermarkBitmap.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(92.dp)
-                    .offset(x = 12.dp)
-                    .alpha(0.14f)
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                NuvioTokens.GlassBase.copy(alpha = 0.72f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-        }
-        Column(content = content)
-    }
-}
-
-@Composable
-fun SenderAvatarBadge(
-    senderName: String,
-    brandBitmap: Bitmap?,
-    isUnread: Boolean,
-    accent: Color,
-    sizeDp: Int = 40
-) {
-    Box(
-        modifier = Modifier
-            .size(sizeDp.dp)
             .clip(CircleShape)
             .background(
-                if (brandBitmap != null) Color.White.copy(alpha = 0.92f)
-                else if (isUnread) accent.copy(alpha = 0.24f)
-                else Color.White.copy(alpha = 0.08f)
+                Brush.linearGradient(
+                    listOf(Color(0x451E293B), Color(0x280F172A))
+                )
             )
             .border(
-                1.2.dp,
-                if (isUnread) accent.copy(alpha = 0.75f) else NuvioTokens.BorderSubtle,
-                CircleShape
-            ),
-        contentAlignment = Alignment.Center
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(accent.copy(alpha = 0.85f), Color.White.copy(alpha = 0.55f), GlassVioletRim.copy(alpha = 0.7f))
+                ),
+                shape = CircleShape
+            )
+            .pointerInput(account?.id) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        if (dragAccum <= -28f) {
+                            onSwipeCycleAccount(1)
+                        } else if (dragAccum >= 28f) {
+                            onSwipeCycleAccount(-1)
+                        }
+                        dragAccum = 0f
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        dragAccum += dragAmount
+                    }
+                )
+            }
+            .clickable { onTapOpenStudio() }
+            .padding(
+                horizontal = if (style == UserPillStyle.PIC_ONLY) 6.dp else 12.dp,
+                vertical = 6.dp
+            )
     ) {
-        if (brandBitmap != null) {
-            Image(
-                bitmap = brandBitmap.asImageBitmap(),
-                contentDescription = senderName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-            )
-        } else {
-            Text(
-                text = senderName.take(1).uppercase(),
-                color = if (isUnread) accent else NuvioTokens.TextSecondary,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = (sizeDp * 0.38f).sp
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (style == UserPillStyle.PIC_AND_NAME || style == UserPillStyle.PIC_ONLY) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(listOf(accent, accent.copy(alpha = 0.45f)))
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = initial,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
+            if (style == UserPillStyle.PIC_AND_NAME || style == UserPillStyle.NAME_ONLY) {
+                Text(
+                    text = displayName,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
+// --- 3. Bottom Refractive Liquid Glass Pill (Optical Canvas Refraction + Chromatic Rim + Auto-Hide) ---
+
 @Composable
-fun QuickCatchUpCarousel(
-    messages: List<EmailMessage>,
-    brandLogos: Map<String, Bitmap>,
-    customization: UiCustomization,
-    effectiveAccentHex: Long,
-    onOpenMessage: (EmailMessage) -> Unit
+fun FloatingLiquidPillBar(
+    visible: Boolean,
+    folders: List<MailFolder>,
+    activeFolder: MailFolder,
+    labelMode: PillLabelMode,
+    chromaticDispersion: Float,
+    onSelectFolder: (MailFolder) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    if (!customization.showQuickCatchUp || messages.isEmpty()) return
-    val accent = Color(effectiveAccentHex)
-    val shapeConfig = customization.catchUpShape
-    val cardShape = RoundedCornerShape(customization.cornerRadiusDp.dp)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+        modifier = modifier
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .shadow(elevation = 18.dp, shape = CircleShape, ambientColor = GlassCyanRim.copy(alpha = 0.35f))
+                .clip(CircleShape)
         ) {
-            Text(
-                text = "Quick Catch-Up",
-                color = NuvioTokens.TextSecondary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
-            )
-            Text(
-                text = "${messages.size} picked",
-                color = accent,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp
-            )
-        }
+            // Custom Canvas Optical Glass Dome with Chromatic Rim Dispersion & Specular Meniscus
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val w = size.width
+                val h = size.height
+                val radius = CornerRadius(h / 2f, h / 2f)
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(messages, key = { "catchup_${it.uid}" }) { msg ->
-                val logo = brandLogos[msg.senderDomain]
-                Box(
-                    modifier = Modifier
-                        .width(shapeConfig.widthDp.dp)
-                        .height(shapeConfig.heightDp.dp)
-                        .clip(cardShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    NuvioTokens.GlassElevated.copy(alpha = customization.glassOpacity),
-                                    NuvioTokens.GlassBase.copy(alpha = 0.92f)
-                                )
-                            )
+                // Transparent magnified glass interior
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color(0x521E293B),
+                            Color(0x380F172A),
+                            Color(0x4A1E293B)
                         )
-                        .border(
-                            1.dp,
-                            if (!msg.isRead) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
-                            cardShape
+                    ),
+                    cornerRadius = radius
+                )
+
+                // Top specular meniscus highlight
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = 0.36f),
+                        0.38f to Color.White.copy(alpha = 0.05f),
+                        1.0f to Color.Transparent
+                    ),
+                    topLeft = Offset(4f, 2f),
+                    size = Size(w - 8f, h * 0.45f),
+                    cornerRadius = CornerRadius(h / 2.2f, h / 2.2f)
+                )
+
+                // Chromatic rim dispersion (Cyan -> Pure White -> Violet light-bending edge)
+                val alphaScale = (0.45f + chromaticDispersion * 0.55f).coerceIn(0.3f, 1f)
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            GlassCyanRim.copy(alpha = alphaScale),
+                            Color.White.copy(alpha = 0.85f),
+                            GlassVioletRim.copy(alpha = alphaScale),
+                            GlassCyanRim.copy(alpha = alphaScale * 0.9f)
                         )
-                        .clickable { onOpenMessage(msg) }
-                ) {
-                    if (logo != null) {
-                        Image(
-                            bitmap = logo.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(0.24f)
-                        )
+                    ),
+                    cornerRadius = radius,
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+            }
+
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                folders.forEach { folder ->
+                    val isSelected = folder == activeFolder
+                    val showLabel = when (labelMode) {
+                        PillLabelMode.ALL_LABELS -> true
+                        PillLabelMode.ACTIVE_ONLY -> isSelected
+                        PillLabelMode.ICONS_ONLY -> false
                     }
-                    // Dark readability gradient scrim over brand image
-                    Box(
+
+                    Row(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .clip(CircleShape)
                             .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0xFF070B0E).copy(alpha = 0.45f),
-                                        Color(0xFF070B0E).copy(alpha = 0.88f)
+                                if (isSelected) {
+                                    Brush.horizontalGradient(
+                                        listOf(GlassCyanRim.copy(alpha = 0.28f), GlassVioletRim.copy(alpha = 0.26f))
                                     )
-                                )
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                }
                             )
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                            .border(
+                                width = if (isSelected) 1.dp else 0.dp,
+                                color = if (isSelected) Color.White.copy(alpha = 0.45f) else Color.Transparent,
+                                shape = CircleShape
+                            )
+                            .clickable { onSelectFolder(folder) }
+                            .padding(horizontal = if (showLabel) 13.dp else 11.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SenderAvatarBadge(
-                                senderName = msg.senderName,
-                                brandBitmap = logo,
-                                isUnread = !msg.isRead,
-                                accent = accent,
-                                sizeDp = 30
-                            )
-                            if (!msg.isRead) {
-                                Box(
-                                    Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(accent)
-                                )
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Icon(
+                            imageVector = folderIcon(folder),
+                            contentDescription = folder.displayName,
+                            tint = if (isSelected) GlassCyanRim else Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (showLabel) {
                             Text(
-                                text = msg.senderName,
-                                color = accent,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = msg.subject,
+                                text = folder.displayName,
                                 color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                lineHeight = 16.sp,
-                                maxLines = if (shapeConfig == CatchUpCardShape.PORTRAIT) 3 else 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = msg.dateFormatted,
-                                color = NuvioTokens.TextMuted,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
                             )
                         }
@@ -401,694 +406,878 @@ fun QuickCatchUpCarousel(
     }
 }
 
+// --- 4. Email Glass Card & Catch-Up Portrait Card (Logo-Reflected Glow + Spam Danger Red) ---
+
 @Composable
-fun UserIdentityPill(
-    account: EmailAccount?,
-    customization: UiCustomization,
-    effectiveAccentHex: Long,
-    onTap: () -> Unit,
-    onSwipeCycle: (Int) -> Unit,
-    modifier: Modifier = Modifier
+fun EmailGlassCard(
+    message: EmailMessage,
+    reflectLogoGlow: Boolean,
+    logoBitmap: Bitmap?,
+    onOpen: () -> Unit,
+    onToggleStar: () -> Unit,
+    onCopyKeyInfo: (ExtractedKeyInfo) -> Unit,
+    onUnsubscribe: () -> Unit,
+    onMarkNotSpam: () -> Unit
 ) {
-    val accent = Color(effectiveAccentHex)
-    val haptics = LocalHapticFeedback.current
-    var dragDelta by remember { mutableFloatStateOf(0f) }
-    val alpha = customization.headerOpacity.coerceIn(0.30f, 0.98f)
+    val glowColor = when {
+        message.isSuspectedSpam -> DangerRedGlow
+        reflectLogoGlow -> parseSafeColor(message.brandColorHex, Color(0xFF38BDF8))
+        else -> Color(0xFF38BDF8)
+    }
 
-    val scale by animateFloatAsState(
-        targetValue = if (dragDelta != 0f) 1.04f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "userPillScale"
-    )
+    val timeLabel = remember(message.timestampMillis) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestampMillis))
+    }
 
-    Row(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 5.dp)
+            .shadow(
+                elevation = if (message.isSuspectedSpam || !message.isRead) 12.dp else 4.dp,
+                shape = RoundedCornerShape(22.dp),
+                ambientColor = glowColor.copy(alpha = 0.45f),
+                spotColor = glowColor.copy(alpha = 0.55f)
+            )
+            .clip(RoundedCornerShape(22.dp))
             .background(
-                Brush.horizontalGradient(
+                Brush.linearGradient(
                     listOf(
-                        NuvioTokens.GlassElevated.copy(alpha = alpha),
-                        NuvioTokens.GlassBase.copy(alpha = alpha)
+                        glowColor.copy(alpha = if (message.isSuspectedSpam) 0.24f else 0.16f),
+                        Color(0xCC0F172A),
+                        Color(0xE60B1120)
                     )
                 )
             )
-            .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
-            .pointerInput(account?.id) {
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        if (dragDelta > 26f) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSwipeCycle(-1)
-                        } else if (dragDelta < -26f) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSwipeCycle(1)
-                        }
-                        dragDelta = 0f
-                    },
-                    onDragCancel = { dragDelta = 0f },
-                    onVerticalDrag = { _, dragAmount ->
-                        dragDelta += dragAmount
-                    }
-                )
-            }
-            .clickable { onTap() }
-            .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(account?.avatarColorHex ?: accent.value.toLong()),
-                            accent.copy(alpha = 0.7f)
-                        )
+            .border(
+                width = if (message.isSuspectedSpam) 1.4.dp else 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        glowColor.copy(alpha = 0.78f),
+                        Color.White.copy(alpha = 0.22f),
+                        glowColor.copy(alpha = 0.42f)
                     )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            AnimatedContent(
-                targetState = account?.initials ?: "+",
-                transitionSpec = {
-                    (slideInVertically { it / 2 } + fadeIn()) togetherWith
-                        (slideOutVertically { -it / 2 } + fadeOut())
-                },
-                label = "avatarInitials"
-            ) { initials ->
-                Text(
-                    text = initials,
-                    color = Color(0xFF061018),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp
-                )
-            }
-        }
-
-        Text(
-            text = account?.displayName ?: "Add Account",
-            color = NuvioTokens.TextPrimary,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Icon(
-            imageVector = Icons.Rounded.KeyboardArrowDown,
-            contentDescription = "Switch Account",
-            tint = NuvioTokens.TextSecondary,
-            modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
-@Composable
-fun FloatingLiquidPillBar(
-    visibleFolders: List<MailFolder>,
-    currentFolder: MailFolder,
-    currentSubBox: InboxSubBox,
-    customization: UiCustomization,
-    effectiveAccentHex: Long,
-    onSelectFolder: (MailFolder) -> Unit,
-    onSelectSubBox: (InboxSubBox) -> Unit,
-    onComposeClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = Color(effectiveAccentHex)
-    val haptics = LocalHapticFeedback.current
-    val dockAlpha = customization.dockOpacity.coerceIn(0.30f, 0.98f)
-    val folders = visibleFolders.ifEmpty { listOf(MailFolder.INBOX) }
-    val subBoxes = InboxSubBox.entries
-
-    var isDragging by remember { mutableStateOf(false) }
-    var isPullingUpSubBoxes by remember { mutableStateOf(false) }
-    var dragX by remember { mutableFloatStateOf(0f) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    var hoveredIndex by remember { mutableIntStateOf(-1) }
-    var hoveredSubBoxIndex by remember { mutableIntStateOf(0) }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+                ),
+                shape = RoundedCornerShape(22.dp)
+            )
+            .clickable { onOpen() }
+            .padding(14.dp)
     ) {
-        // Pull-up Subfolder Mini-Pill (appears when pulling up from Inbox)
-        AnimatedVisibility(
-            visible = isPullingUpSubBoxes,
-            enter = scaleIn(initialScale = 0.82f) + fadeIn(tween(150)) + slideInVertically { it / 2 },
-            exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(130)) + slideOutVertically { it / 2 }
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                modifier = Modifier
-                    .shadow(20.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(NuvioTokens.GlassElevated.copy(alpha = 0.96f))
-                    .border(1.2.dp, accent.copy(alpha = 0.65f), CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                subBoxes.forEachIndexed { idx, box ->
-                    val isSelected = idx == hoveredSubBoxIndex
-                    val boxIcon = when (box) {
-                        InboxSubBox.ALL -> Icons.Rounded.AllInbox
-                        InboxSubBox.FINANCES -> Icons.Rounded.AccountBalance
-                        InboxSubBox.ORDERS -> Icons.Rounded.ShoppingBag
-                        InboxSubBox.PERSONAL -> Icons.Rounded.Person
+                // Transparent Brand Logo Avatar or Glowing Initial
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(glowColor.copy(alpha = 0.18f))
+                        .border(1.dp, glowColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (logoBitmap != null) {
+                        Image(
+                            bitmap = logoBitmap.asImageBitmap(),
+                            contentDescription = message.senderName,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .padding(2.dp)
+                        )
+                    } else {
+                        Text(
+                            text = message.senderName.firstOrNull()?.uppercase() ?: "?",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
                     }
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (isSelected) accent else Color.Transparent)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = boxIcon,
-                            contentDescription = box.label,
-                            tint = if (isSelected) Color(0xFF04121C) else NuvioTokens.TextSecondary,
-                            modifier = Modifier.size(15.dp)
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = message.senderName,
+                            color = Color.White,
+                            fontWeight = if (message.isRead) FontWeight.Medium else FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = box.label,
-                            color = if (isSelected) Color(0xFF04121C) else NuvioTokens.TextPrimary,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            text = timeLabel,
+                            color = Color.White.copy(alpha = 0.65f),
                             fontSize = 11.sp
                         )
                     }
+                    Text(
+                        text = message.subject,
+                        color = if (message.isRead) Color.White.copy(alpha = 0.85f) else Color.White,
+                        fontWeight = if (message.isRead) FontWeight.Normal else FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(onClick = onToggleStar, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        imageVector = if (message.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = "Star",
+                        tint = if (message.isStarred) Color(0xFFFACC15) else Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(62.dp)
-                    .shadow(18.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                NuvioTokens.GlassElevated.copy(alpha = dockAlpha),
-                                NuvioTokens.GlassBase.copy(alpha = (dockAlpha + 0.05f).coerceAtMost(1f))
-                            )
-                        )
-                    )
-                    .border(
-                        1.2.dp,
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.34f),
-                                accent.copy(alpha = 0.25f),
-                                Color.White.copy(alpha = 0.12f)
-                            )
-                        ),
-                        CircleShape
-                    )
-            ) {
-                val density = LocalDensity.current
-                val totalWidthPx = with(density) { maxWidth.toPx() }
-                val count = folders.size.coerceAtLeast(1)
-                val slotWidthDp = maxWidth / count
-                val slotWidthPx = totalWidthPx / count
-
-                val activeIndex = if (isDragging && !isPullingUpSubBoxes && hoveredIndex in folders.indices) {
-                    hoveredIndex
-                } else {
-                    folders.indexOf(currentFolder).coerceAtLeast(0)
-                }
-
-                val targetLensOffsetDp = if (isDragging && !isPullingUpSubBoxes) {
-                    val rawDp = with(density) { dragX.toDp() } - (slotWidthDp / 2)
-                    rawDp.coerceIn(4.dp, (maxWidth - slotWidthDp - 4.dp).coerceAtLeast(4.dp))
-                } else {
-                    slotWidthDp * activeIndex + 4.dp
-                }
-
-                val animatedLensOffset by animateDpAsState(
-                    targetValue = targetLensOffsetDp,
-                    animationSpec = if (isDragging) {
-                        spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessHigh)
-                    } else {
-                        spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
-                    },
-                    label = "lensOffset"
+            if (message.snippet.isNotBlank()) {
+                Text(
+                    text = message.snippet,
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
 
-                val lensScale by animateFloatAsState(
-                    targetValue = if (isDragging) 1.08f else 1.0f,
-                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                    label = "lensScale"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .offset(x = animatedLensOffset, y = 5.dp)
-                        .width((slotWidthDp - 8.dp).coerceAtLeast(44.dp))
-                        .height(52.dp)
-                        .graphicsLayer {
-                            scaleX = lensScale
-                            scaleY = lensScale
-                        }
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isDragging) 0.26f else 0.16f),
-                                    accent.copy(alpha = if (isDragging) 0.32f else 0.20f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.55f),
-                                    accent.copy(alpha = 0.45f)
-                                )
-                            ),
-                            CircleShape
-                        )
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(folders) {
-                            detectDragGestures(
-                                onDragStart = { startOffset ->
-                                    isDragging = true
-                                    dragX = startOffset.x
-                                    dragY = 0f
-                                    val idx = (startOffset.x / slotWidthPx).toInt().coerceIn(0, count - 1)
-                                    hoveredIndex = idx
-                                    isPullingUpSubBoxes = false
-                                    hoveredSubBoxIndex = subBoxes.indexOf(currentSubBox).coerceAtLeast(0)
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragX = (dragX + dragAmount.x).coerceIn(0f, totalWidthPx)
-                                    dragY += dragAmount.y
-
-                                    val startedOnInbox = folders.getOrNull(hoveredIndex) == MailFolder.INBOX || isPullingUpSubBoxes
-                                    if (startedOnInbox && dragY < -34f) {
-                                        if (!isPullingUpSubBoxes) {
-                                            isPullingUpSubBoxes = true
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                        val subIdx = ((dragX / totalWidthPx) * subBoxes.size)
-                                            .toInt()
-                                            .coerceIn(0, subBoxes.lastIndex)
-                                        if (subIdx != hoveredSubBoxIndex) {
-                                            hoveredSubBoxIndex = subIdx
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                    } else {
-                                        if (isPullingUpSubBoxes && dragY > -15f) {
-                                            isPullingUpSubBoxes = false
-                                        }
-                                        if (!isPullingUpSubBoxes) {
-                                            val idx = (dragX / slotWidthPx).toInt().coerceIn(0, count - 1)
-                                            if (idx != hoveredIndex) {
-                                                hoveredIndex = idx
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                        }
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (isPullingUpSubBoxes) {
-                                        val chosen = subBoxes.getOrElse(hoveredSubBoxIndex) { InboxSubBox.ALL }
-                                        onSelectSubBox(chosen)
-                                    } else if (hoveredIndex in folders.indices) {
-                                        onSelectFolder(folders[hoveredIndex])
-                                    }
-                                    isDragging = false
-                                    isPullingUpSubBoxes = false
-                                    hoveredIndex = -1
-                                    dragY = 0f
-                                },
-                                onDragCancel = {
-                                    isDragging = false
-                                    isPullingUpSubBoxes = false
-                                    hoveredIndex = -1
-                                    dragY = 0f
-                                }
-                            )
-                        },
+            // Smart Key-Info Pills, Unsubscribe Pill & Spam Override
+            if (message.keyInfoList.isNotEmpty() || message.hasUnsubscribe || message.isSuspectedSpam) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    folders.forEachIndexed { index, folder ->
-                        val slotCenterPx = slotWidthPx * (index + 0.5f)
-                        val distanceNorm = if (isDragging && !isPullingUpSubBoxes) {
-                            (abs(dragX - slotCenterPx) / slotWidthPx).coerceIn(0f, 1.5f)
-                        } else if (index == activeIndex) {
-                            0f
-                        } else {
-                            1.5f
+                    if (message.isSuspectedSpam) {
+                        item {
+                            Surface(
+                                shape = CircleShape,
+                                color = DangerRedGlow.copy(alpha = 0.25f),
+                                border = BorderStroke(1.dp, DangerRedGlow),
+                                modifier = Modifier.clickable { onMarkNotSpam() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ReportGmailerrorred,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Suspected Spam • Not Spam",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
+                    }
 
-                        val targetMagnification = (1.36f - (distanceNorm * 0.28f)).coerceIn(0.95f, 1.36f)
-                        val animatedMag by animateFloatAsState(
-                            targetValue = targetMagnification,
-                            animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
-                            label = "iconMagnify_$index"
-                        )
-
-                        val isFocused = index == activeIndex
-                        val icon: ImageVector = when (folder) {
-                            MailFolder.INBOX -> Icons.Rounded.Inbox
-                            MailFolder.DRAFTS -> Icons.Rounded.Drafts
-                            MailFolder.SPAM -> Icons.Rounded.ReportGmailerrorred
-                            MailFolder.BIN -> Icons.Rounded.DeleteOutline
-                        }
-                        val labelText = if (folder == MailFolder.INBOX && currentSubBox != InboxSubBox.ALL) {
-                            currentSubBox.label
-                        } else {
-                            folder.label
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (folder == MailFolder.INBOX && currentFolder == MailFolder.INBOX && currentSubBox != InboxSubBox.ALL) {
-                                        onSelectSubBox(InboxSubBox.ALL)
-                                    } else {
-                                        onSelectFolder(folder)
-                                    }
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                    items(message.keyInfoList) { info ->
+                        Surface(
+                            shape = CircleShape,
+                            color = glowColor.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, glowColor.copy(alpha = 0.65f)),
+                            modifier = Modifier.clickable { onCopyKeyInfo(info) }
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = folder.label,
-                                tint = if (isFocused) Color.White else NuvioTokens.TextSecondary,
-                                modifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        scaleX = animatedMag
-                                        scaleY = animatedMag
-                                        translationY = if (isFocused) -2f else 0f
-                                    }
-                            )
-                            AnimatedVisibility(
-                                visible = isFocused || isDragging,
-                                enter = fadeIn(tween(150)) + expandHorizontally(),
-                                exit = fadeOut(tween(150)) + shrinkHorizontally()
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = labelText,
-                                    color = if (isFocused) accent else NuvioTokens.TextMuted,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "${info.label}: ${info.value}",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                                Icon(
+                                    Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (message.hasUnsubscribe && !message.isSuspectedSpam) {
+                        item {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.1f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                                modifier = Modifier.clickable { onUnsubscribe() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Unsubscribe,
+                                        contentDescription = "Unsubscribe",
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Unsubscribe",
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-
-            Surface(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onComposeClick()
-                },
-                shape = CircleShape,
-                color = accent,
-                shadowElevation = 16.dp,
-                modifier = Modifier
-                    .size(56.dp)
-                    .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Create,
-                        contentDescription = "Compose",
-                        tint = Color(0xFF04121C),
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
-fun PeriodDividerHeader(
-    divider: FeedListItem.PeriodDivider,
-    accent: Color,
-    onToggle: () -> Unit
+fun CatchUpPortraitCard(
+    message: EmailMessage,
+    reflectLogoGlow: Boolean,
+    logoBitmap: Bitmap?,
+    onOpen: () -> Unit,
+    onCopyKeyInfo: (ExtractedKeyInfo) -> Unit
 ) {
-    val isMonth = divider.type == TimePeriodType.MONTH
-    val isWeek = divider.type == TimePeriodType.WEEK
+    val glowColor = when {
+        message.isSuspectedSpam -> DangerRedGlow
+        reflectLogoGlow -> parseSafeColor(message.brandColorHex, Color(0xFF38BDF8))
+        else -> Color(0xFF38BDF8)
+    }
 
-    Row(
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                top = if (isMonth) 10.dp else if (isWeek) 6.dp else 2.dp,
-                bottom = 2.dp,
-                start = if (isMonth) 2.dp else if (isWeek) 8.dp else 12.dp,
-                end = 4.dp
-            )
-            .clip(CircleShape)
+            .width(156.dp)
+            .height(198.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(
-                when (divider.type) {
-                    TimePeriodType.MONTH -> accent.copy(alpha = 0.14f)
-                    TimePeriodType.WEEK -> NuvioTokens.GlassElevated.copy(alpha = 0.65f)
-                    TimePeriodType.DAY -> Color.Transparent
-                }
-            )
-            .clickable { onToggle() }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = if (divider.isCollapsed) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
-                contentDescription = null,
-                tint = if (isMonth) accent else NuvioTokens.TextSecondary,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = divider.title,
-                color = if (isMonth) accent else if (isWeek) NuvioTokens.TextPrimary else NuvioTokens.TextSecondary,
-                fontWeight = if (isMonth) FontWeight.ExtraBold else FontWeight.SemiBold,
-                fontSize = if (isMonth) 13.sp else 12.sp
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(36.dp)
-                    .height(1.dp)
-                    .background(NuvioTokens.BorderSubtle)
-            )
-            Text(
-                text = "${divider.count}",
-                color = NuvioTokens.TextMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-fun SenderBundleCard(
-    bundle: SenderDayBundle,
-    isExpanded: Boolean,
-    brandBitmap: Bitmap?,
-    customization: UiCustomization,
-    effectiveAccentHex: Long,
-    onToggleExpand: () -> Unit
-) {
-    val accent = Color(effectiveAccentHex)
-    val latest = bundle.latest
-
-    LiquidGlassCard(
-        customization = customization,
-        effectiveAccentHex = effectiveAccentHex,
-        isHighlighted = bundle.unreadCount > 0,
-        watermarkBitmap = brandBitmap,
-        onClick = onToggleExpand,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = customization.density.verticalPaddingDp.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (customization.showAvatars) {
-                SenderAvatarBadge(
-                    senderName = bundle.senderName,
-                    brandBitmap = brandBitmap,
-                    isUnread = bundle.unreadCount > 0,
-                    accent = accent
+                Brush.verticalGradient(
+                    listOf(
+                        glowColor.copy(alpha = 0.34f),
+                        Color(0xD90F172A),
+                        Color(0xF2090D16)
+                    )
                 )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            )
+            .border(
+                width = 1.2.dp,
+                brush = Brush.verticalGradient(
+                    listOf(glowColor.copy(alpha = 0.85f), Color.White.copy(alpha = 0.25f))
+                ),
+                shape = RoundedCornerShape(24.dp)
+            )
+            .clickable { onOpen() }
+            .padding(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(glowColor.copy(alpha = 0.25f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Layers,
+                    if (logoBitmap != null) {
+                        Image(
+                            bitmap = logoBitmap.asImageBitmap(),
                             contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(22.dp)
                         )
+                    } else {
                         Text(
-                            text = bundle.senderName,
-                            color = accent,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = message.senderName.firstOrNull()?.uppercase() ?: "?",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(accent.copy(alpha = 0.22f))
-                                .padding(horizontal = 7.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "${bundle.messages.size} emails",
-                                color = accent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
-
-                    Text(
-                        text = latest.dateFormatted,
-                        color = NuvioTokens.TextMuted,
-                        fontSize = 11.sp
+                }
+                if (!message.isRead) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(GlassCyanRim)
                     )
                 }
+            }
 
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = latest.subject,
-                    color = NuvioTokens.TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    text = message.senderName,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-
                 Text(
-                    text = if (isExpanded) "Tap to collapse bundle" else "Tap to expand ${bundle.messages.size} messages from today",
-                    color = NuvioTokens.TextMuted,
-                    fontSize = 11.sp
+                    text = message.subject,
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Icon(
-                imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                contentDescription = null,
-                tint = NuvioTokens.TextSecondary
+            val topInfo = message.keyInfoList.firstOrNull()
+            if (topInfo != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = glowColor.copy(alpha = 0.3f),
+                    border = BorderStroke(1.dp, glowColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onCopyKeyInfo(topInfo) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = topInfo.value,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy",
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = message.snippet,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+// --- 5. Rich HTML Email WebView (Renders Full HTML, Tables, Remote & Inline cid: Images, Links in Chrome) ---
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun RichHtmlEmailWebView(
+    renderedHtml: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                settings.apply {
+                    javaScriptEnabled = false
+                    loadWithOverviewMode = true
+                    useWideViewPort = true
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                    loadsImagesAutomatically = true
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val uri = request?.url ?: return false
+                        val scheme = uri.scheme?.lowercase().orEmpty()
+                        if (scheme == "http" || scheme == "https") {
+                            val chromeIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                setPackage("com.android.chrome")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching {
+                                context.startActivity(chromeIntent)
+                            }.onFailure {
+                                val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(fallback) }
+                            }
+                            return true
+                        }
+                        return false
+                    }
+                }
+                loadDataWithBaseURL("https://nuviomail.local/", renderedHtml, "text/html", "UTF-8", null)
+            }
+        },
+        update = { webView ->
+            webView.loadDataWithBaseURL("https://nuviomail.local/", renderedHtml, "text/html", "UTF-8", null)
+        }
+    )
+}
+
+// --- 6. Liquid Glass Studio Customization Sheet ---
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LiquidGlassStudioSheet(
+    state: MailUiState,
+    onDismiss: () -> Unit,
+    onSelectAccount: (MailAccount) -> Unit,
+    onSaveAccount: (MailAccount) -> Unit,
+    onUpdateConfig: ((LiquidGlassConfig) -> LiquidGlassConfig) -> Unit
+) {
+    var selectedTab by remember(state.studioInitialTab) { mutableIntStateOf(state.studioInitialTab) }
+    val tabs = listOf("Accounts & Pill", "Layout & Glass", "Rules & Haptics")
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xF50B1120),
+        contentColor = Color.White
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "Liquid Glass Studio",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
             )
+            Spacer(Modifier.height(8.dp))
+
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color.Transparent,
+                contentColor = GlassCyanRim
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        text = { Text(title, fontSize = 12.sp) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(440.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 28.dp)
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        // Tab 1: Account Switcher, Add Account & User Identity Pill Style/Alignment
+                        item {
+                            Text("Connected Accounts", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
+                            Spacer(Modifier.height(6.dp))
+                            state.accounts.forEach { acc ->
+                                val active = acc.id == state.activeAccount?.id
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (active) GlassCyanRim.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f),
+                                    border = BorderStroke(1.dp, if (active) GlassCyanRim else Color.White.copy(alpha = 0.15f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp)
+                                        .clickable { onSelectAccount(acc) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text(acc.displayName, fontWeight = FontWeight.Bold, color = Color.White)
+                                            Text(acc.email, fontSize = 12.sp, color = Color.White.copy(alpha = 0.7f))
+                                        }
+                                        if (active) {
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = "Active", tint = GlassCyanRim)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            AddAccountMiniForm(onSaveAccount = onSaveAccount)
+                        }
+
+                        item {
+                            Text("User Identity Pill Style", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UserPillStyle.entries.forEach { style ->
+                                    FilterChip(
+                                        selected = state.config.userPillStyle == style,
+                                        onClick = { onUpdateConfig { it.copy(userPillStyle = style) } },
+                                        label = { Text(style.label, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Text("Top Bar Alignment", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TopBarAlignment.entries.forEach { align ->
+                                    FilterChip(
+                                        selected = state.config.topBarAlignment == align,
+                                        onClick = { onUpdateConfig { it.copy(topBarAlignment = align) } },
+                                        label = { Text(align.label, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        // Tab 2: Pull-to-Refresh, Auto-Hide Bottom Pill, Logo Glow, Search & Pill Order
+                        item {
+                            StudioToggleRow(
+                                title = "Pull Down to Refresh",
+                                checked = state.config.pullToRefreshEnabled,
+                                onCheckedChange = { v -> onUpdateConfig { it.copy(pullToRefreshEnabled = v) } }
+                            )
+                            StudioToggleRow(
+                                title = "Top Manual Refresh Icon",
+                                checked = state.config.showManualRefreshIcon,
+                                onCheckedChange = { v -> onUpdateConfig { it.copy(showManualRefreshIcon = v) } }
+                            )
+                            StudioToggleRow(
+                                title = "Auto-Hide Bottom Pill on Scroll",
+                                checked = state.config.autoHideBottomPill,
+                                onCheckedChange = { v -> onUpdateConfig { it.copy(autoHideBottomPill = v) } }
+                            )
+                            StudioToggleRow(
+                                title = "Reflect Logo Color Glow",
+                                checked = state.config.reflectLogoColorGlow,
+                                onCheckedChange = { v -> onUpdateConfig { it.copy(reflectLogoColorGlow = v) } }
+                            )
+                        }
+
+                        item {
+                            Text("Bottom Pill Label Mode", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillLabelMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = state.config.pillLabelMode == mode,
+                                        onClick = { onUpdateConfig { it.copy(pillLabelMode = mode) } },
+                                        label = { Text(mode.label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Text("Search Bar Placement", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SearchPlacement.entries.forEach { place ->
+                                    FilterChip(
+                                        selected = state.config.searchPlacement == place,
+                                        onClick = { onUpdateConfig { it.copy(searchPlacement = place) } },
+                                        label = { Text(place.label, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Text("Pill Contents & Order (Left / Right)", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
+                            Spacer(Modifier.height(6.dp))
+                            val ordered = state.config.enabledPillFolders
+                            MailFolder.entries.forEach { folder ->
+                                val idx = ordered.indexOf(folder)
+                                val isEnabled = idx >= 0
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Switch(
+                                            checked = isEnabled,
+                                            onCheckedChange = { checked ->
+                                                onUpdateConfig { cfg ->
+                                                    val next = cfg.enabledPillFolders.toMutableList()
+                                                    if (checked && !next.contains(folder)) next.add(folder)
+                                                    if (!checked && next.size > 1) next.remove(folder)
+                                                    cfg.copy(enabledPillFolders = next)
+                                                }
+                                            }
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(folder.displayName, color = Color.White, fontSize = 13.sp)
+                                    }
+
+                                    if (isEnabled) {
+                                        Row {
+                                            IconButton(
+                                                enabled = idx > 0,
+                                                onClick = {
+                                                    onUpdateConfig { cfg ->
+                                                        val list = cfg.enabledPillFolders.toMutableList()
+                                                        val item = list.removeAt(idx)
+                                                        list.add(idx - 1, item)
+                                                        cfg.copy(enabledPillFolders = list)
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(Icons.AutoMirrored.rounded.KeyboardArrowLeft, contentDescription = "Move Left", tint = Color.White)
+                                            }
+                                            IconButton(
+                                                enabled = idx < ordered.lastIndex,
+                                                onClick = {
+                                                    onUpdateConfig { cfg ->
+                                                        val list = cfg.enabledPillFolders.toMutableList()
+                                                        val item = list.removeAt(idx)
+                                                        list.add(idx + 1, item)
+                                                        cfg.copy(enabledPillFolders = list)
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(Icons.AutoMirrored.rounded.KeyboardArrowRight, contentDescription = "Move Right", tint = Color.White)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        // Tab 3: Notifications, Sound Effects, Vibration Intensity & Category Redirect Rules
+                        item {
+                            StudioToggleRow(
+                                title = "Push Notifications",
+                                checked = state.config.notificationsEnabled,
+                                onCheckedChange = { v -> onUpdateConfig { it.copy(notificationsEnabled = v) } }
+                            )
+                            StudioToggleRow(
+                                title = "Liquid Glass Sound Effects",
+                                checked = state.config.soundEffectsEnabled,
+                                onCheckedChange = { v -> onUpdateConfig { it.copy(soundEffectsEnabled = v) } }
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Vibration Intensity: ${(state.config.vibrationIntensity * 100).toInt()}%",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+                            Slider(
+                                value = state.config.vibrationIntensity,
+                                onValueChange = { v -> onUpdateConfig { it.copy(vibrationIntensity = v) } },
+                                valueRange = 0f..1f
+                            )
+                        }
+
+                        item {
+                            CategoryRuleEditor(
+                                rules = state.config.categoryRules,
+                                onAddRule = { rule ->
+                                    onUpdateConfig { it.copy(categoryRules = it.categoryRules + rule) }
+                                },
+                                onDeleteRule = { id ->
+                                    onUpdateConfig { it.copy(categoryRules = it.categoryRules.filterNot { r -> r.id == id }) }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun ShimmerEmailSkeleton(customization: UiCustomization) {
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val shimmerX by transition.animateFloat(
-        initialValue = -300f,
-        targetValue = 900f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerOffset"
-    )
-    val brush = Brush.linearGradient(
-        colors = listOf(
-            NuvioTokens.GlassBase,
-            NuvioTokens.GlassElevated.copy(alpha = 0.95f),
-            NuvioTokens.GlassBase
-        ),
-        start = Offset(shimmerX, 0f),
-        end = Offset(shimmerX + 300f, 120f)
-    )
-    val shape = RoundedCornerShape(customization.cornerRadiusDp.dp)
-
-    Column(
+private fun StudioToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(brush)
-            .border(1.dp, NuvioTokens.BorderSubtle, shape)
-            .padding(customization.density.verticalPaddingDp.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth(0.45f)
-                .height(14.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
-        Box(
-            Modifier
-                .fillMaxWidth(0.75f)
-                .height(14.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.07f))
-        )
-        Box(
-            Modifier
-                .fillMaxWidth(0.92f)
-                .height(10.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.04f))
-        )
+        Text(title, color = Color.White, fontSize = 14.sp)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun AddAccountMiniForm(onSaveAccount: (MailAccount) -> Unit) {
+    var displayName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var imapHost by remember { mutableStateOf("imap.gmail.com") }
+    var smtpHost by remember { mutableStateOf("smtp.gmail.com") }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.05f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Connect IMAP / SMTP Account", fontWeight = FontWeight.SemiBold, color = Color.White)
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                label = { Text("Display Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Email Address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("App Password") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = imapHost,
+                    onValueChange = { imapHost = it },
+                    label = { Text("IMAP Host") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = smtpHost,
+                    onValueChange = { smtpHost = it },
+                    label = { Text("SMTP Host") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Button(
+                onClick = {
+                    if (email.isNotBlank() && password.isNotBlank()) {
+                        onSaveAccount(
+                            MailAccount(
+                                email = email.trim(),
+                                displayName = displayName.ifBlank { email.substringBefore("@") },
+                                imapHost = imapHost.trim(),
+                                smtpHost = smtpHost.trim(),
+                                password = password
+                            )
+                        )
+                        displayName = ""
+                        email = ""
+                        password = ""
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = GlassCyanRim, contentColor = Color.Black),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save & Connect", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryRuleEditor(
+    rules: List<CategoryRedirectRule>,
+    onAddRule: (CategoryRedirectRule) -> Unit,
+    onDeleteRule: (String) -> Unit
+) {
+    var pattern by remember { mutableStateOf("") }
+    var targetFolder by remember { mutableStateOf(MailFolder.ARCHIVE) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Category Redirect Rules", fontWeight = FontWeight.SemiBold, color = GlassCyanRim)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = pattern,
+                onValueChange = { pattern = it },
+                label = { Text("Sender or keyword") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = {
+                val vals = MailFolder.entries
+                targetFolder = vals[(vals.indexOf(targetFolder) + 1) % vals.size]
+            }) {
+                Text("→ ${targetFolder.displayName}", color = GlassCyanRim)
+            }
+        }
+        Button(
+            onClick = {
+                if (pattern.isNotBlank()) {
+                    onAddRule(
+                        CategoryRedirectRule(
+                            name = pattern.trim(),
+                            senderOrKeywordPattern = pattern.trim(),
+                            targetFolder = targetFolder
+                        )
+                    )
+                    pattern = ""
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Add Redirect Rule")
+        }
+
+        rules.forEach { r ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = ""${r.senderOrKeywordPattern}" → ${r.targetFolder.displayName}",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 12.sp
+                )
+                TextButton(onClick = { onDeleteRule(r.id) }) {
+                    Text("Remove", color = DangerRedGlow, fontSize = 12.sp)
+                }
+            }
+        }
     }
 }
