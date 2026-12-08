@@ -1,5 +1,6 @@
 package com.nuviomail.app
 
+import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -8,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -20,14 +22,15 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,8 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -53,7 +60,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class AppScreenState {
@@ -77,8 +90,20 @@ class MainActivity : ComponentActivity() {
 fun NuvioMailApp(vm: MailViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
     val config = state.customization
-    val accent = Color(config.accentColorHex)
+    val effectiveAccentHex = state.effectiveAccentHex
+    val accent = Color(effectiveAccentHex)
     val bgColor = if (config.amoledBlack) NuvioTokens.BgAmoled else NuvioTokens.BgDeep
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     BackHandler(
         enabled = state.showAddAccountDialog ||
@@ -87,6 +112,7 @@ fun NuvioMailApp(vm: MailViewModel = viewModel()) {
             state.showComposeSheet ||
             state.showSettingsSheet ||
             state.searchQuery.isNotEmpty() ||
+            state.currentSubBox != InboxSubBox.ALL ||
             state.currentFolder != MailFolder.INBOX
     ) {
         when {
@@ -96,6 +122,7 @@ fun NuvioMailApp(vm: MailViewModel = viewModel()) {
             state.showComposeSheet -> vm.closeCompose()
             state.showSettingsSheet -> vm.toggleSettingsSheet(false)
             state.searchQuery.isNotEmpty() -> vm.updateSearch("")
+            state.currentSubBox != InboxSubBox.ALL -> vm.selectSubBox(InboxSubBox.ALL)
             state.currentFolder != MailFolder.INBOX -> vm.selectFolder(MailFolder.INBOX)
         }
     }
@@ -120,131 +147,203 @@ fun NuvioMailApp(vm: MailViewModel = viewModel()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    if (config.amoledBlack) {
-                        Brush.verticalGradient(listOf(Color.Black, Color.Black))
-                    } else {
-                        Brush.radialGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.11f),
-                                NuvioTokens.BgDeep
-                            ),
-                            radius = 1200f
+                .background(NuvioTokens.BgDeep)
+        ) {
+            // Dynamic Background Layer (Ambient, Custom Gradient, Monet, or Online Wallpaper)
+            if (config.amoledBlack) {
+                Box(Modifier.fillMaxSize().background(Color.Black))
+            } else {
+                when (config.backgroundMode) {
+                    BackgroundMode.AMBIENT -> {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(accent.copy(alpha = 0.14f), NuvioTokens.BgDeep),
+                                        radius = 1200f
+                                    )
+                                )
                         )
                     }
-                )
-                .systemBarsPadding()
-        ) {
-            AnimatedContent(
-                targetState = currentScreen,
-                transitionSpec = {
-                    when (targetState) {
-                        AppScreenState.READER -> {
-                            (slideInHorizontally { it / 3 } + fadeIn(tween(240))) togetherWith
-                                (slideOutHorizontally { -it / 4 } + fadeOut(tween(180)))
-                        }
-                        AppScreenState.COMPOSE, AppScreenState.SETTINGS -> {
-                            (slideInVertically { it / 4 } + fadeIn(tween(240))) togetherWith
-                                (fadeOut(tween(180)))
-                        }
-                        AppScreenState.INBOX -> {
-                            (scaleIn(initialScale = 0.96f, animationSpec = tween(220)) + fadeIn(tween(220))) togetherWith
-                                (slideOutHorizontally { it / 3 } + fadeOut(tween(180)))
-                        }
+                    BackgroundMode.GRADIENT -> {
+                        val preset = NuvioTokens.GradientPresets.firstOrNull { it.id == config.gradientPresetId }
+                            ?: NuvioTokens.GradientPresets.first()
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(colors = preset.colors.map { Color(it) })
+                                )
+                        )
                     }
-                },
-                label = "screenTransition"
-            ) { screen ->
-                when (screen) {
-                    AppScreenState.READER -> {
-                        state.selectedMessage?.let { msg ->
-                            EmailReaderScreen(
-                                message = msg,
-                                customization = config,
-                                onBack = { vm.closeMessage() },
-                                onReply = {
-                                    vm.closeMessage()
-                                    vm.openCompose(
-                                        to = msg.senderEmail,
-                                        subject = if (msg.subject.startsWith("Re:", true)) msg.subject else "Re: ${msg.subject}",
-                                        body = "\n\n--- On ${msg.dateFormatted}, ${msg.senderName} wrote: ---\n${msg.bodyText}"
+                    BackgroundMode.MONET -> {
+                        val baseCol = Color(state.monetBackgroundHex ?: 0xFF0F2936)
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            baseCol.copy(alpha = 0.72f),
+                                            accent.copy(alpha = 0.25f),
+                                            NuvioTokens.BgDeep
+                                        )
                                     )
-                                },
-                                onDelete = {
-                                    vm.closeMessage()
-                                    vm.triggerSwipeAction(msg, SwipeAction.DELETE)
-                                }
+                                )
+                        )
+                    }
+                    BackgroundMode.ONLINE_IMAGE -> {
+                        val bmp = state.onlineWallpaperBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = config.backgroundDimAlpha))
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(accent.copy(alpha = 0.14f), NuvioTokens.BgDeep),
+                                            radius = 1200f
+                                        )
+                                    )
                             )
                         }
-                    }
-                    AppScreenState.COMPOSE -> {
-                        ComposeScreen(
-                            state = state,
-                            onClose = { vm.closeCompose() },
-                            onUpdate = { to, sub, body -> vm.updateCompose(to, sub, body) },
-                            onSend = { vm.sendEmail() }
-                        )
-                    }
-                    AppScreenState.SETTINGS -> {
-                        CustomizationSettingsScreen(
-                            customization = config,
-                            activeAccount = state.activeAccount,
-                            onUpdateDisplayName = { vm.updateActiveAccountName(it) },
-                            onUpdate = { vm.updateCustomization(it) },
-                            onClose = { vm.toggleSettingsSheet(false) }
-                        )
-                    }
-                    AppScreenState.INBOX -> {
-                        InboxMainScreen(state = state, vm = vm)
                     }
                 }
             }
 
-            if (state.showAccountModal) {
-                AccountSwitcherDialog(
-                    accounts = state.accounts,
-                    activeIndex = state.activeAccountIndex,
-                    accent = accent,
-                    onSelect = { vm.switchAccount(it) },
-                    onAddAccount = {
-                        vm.toggleAccountModal(false)
-                        vm.toggleAddAccountDialog(true)
-                    },
-                    onRemoveAccount = { vm.removeAccount(it) },
-                    onDismiss = { vm.toggleAccountModal(false) }
-                )
-            }
-
-            if (state.showAddAccountDialog) {
-                AddAccountDialog(
-                    accent = accent,
-                    isLoading = state.isLoading,
-                    onSave = { acc, cb -> vm.addAccount(acc, cb) },
-                    onDismiss = { vm.toggleAddAccountDialog(false) }
-                )
-            }
-
-            AnimatedVisibility(
-                visible = state.statusToast != null,
-                enter = slideInVertically { -it } + fadeIn(),
-                exit = slideOutVertically { -it } + fadeOut(),
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 68.dp)
+                    .fillMaxSize()
+                    .systemBarsPadding()
             ) {
-                state.statusToast?.let { msg ->
-                    LaunchedEffect(msg) {
-                        kotlinx.coroutines.delay(2200)
-                        vm.clearToast()
+                AnimatedContent(
+                    targetState = currentScreen,
+                    transitionSpec = {
+                        when (targetState) {
+                            AppScreenState.READER -> {
+                                (slideInHorizontally { it / 3 } + fadeIn(tween(240))) togetherWith
+                                    (slideOutHorizontally { -it / 4 } + fadeOut(tween(180)))
+                            }
+                            AppScreenState.COMPOSE, AppScreenState.SETTINGS -> {
+                                (slideInVertically { it / 4 } + fadeIn(tween(240))) togetherWith
+                                    (fadeOut(tween(180)))
+                            }
+                            AppScreenState.INBOX -> {
+                                (scaleIn(initialScale = 0.96f, animationSpec = tween(220)) + fadeIn(tween(220))) togetherWith
+                                    (slideOutHorizontally { it / 3 } + fadeOut(tween(180)))
+                            }
+                        }
+                    },
+                    label = "screenTransition"
+                ) { screen ->
+                    when (screen) {
+                        AppScreenState.READER -> {
+                            state.selectedMessage?.let { msg ->
+                                EmailReaderScreen(
+                                    message = msg,
+                                    isLoadingBody = state.isLoadingBody,
+                                    brandBitmap = state.brandLogos[msg.senderDomain],
+                                    customization = config,
+                                    effectiveAccentHex = effectiveAccentHex,
+                                    onBack = { vm.closeMessage() },
+                                    onReply = {
+                                        vm.closeMessage()
+                                        vm.openCompose(
+                                            to = msg.senderEmail,
+                                            subject = if (msg.subject.startsWith("Re:", true)) msg.subject else "Re: ${msg.subject}",
+                                            body = "\n\n--- On ${msg.dateFormatted}, ${msg.senderName} wrote: ---\n${msg.bodyText}"
+                                        )
+                                    },
+                                    onDelete = {
+                                        vm.closeMessage()
+                                        vm.triggerSwipeAction(msg, SwipeAction.DELETE)
+                                    }
+                                )
+                            }
+                        }
+                        AppScreenState.COMPOSE -> {
+                            ComposeScreen(
+                                state = state,
+                                effectiveAccentHex = effectiveAccentHex,
+                                onClose = { vm.closeCompose() },
+                                onUpdate = { to, sub, body -> vm.updateCompose(to, sub, body) },
+                                onSend = { vm.sendEmail() }
+                            )
+                        }
+                        AppScreenState.SETTINGS -> {
+                            CustomizationSettingsScreen(
+                                customization = config,
+                                effectiveAccentHex = effectiveAccentHex,
+                                activeAccount = state.activeAccount,
+                                onUpdateDisplayName = { vm.updateActiveAccountName(it) },
+                                onUpdate = { vm.updateCustomization(it) },
+                                onClose = { vm.toggleSettingsSheet(false) }
+                            )
+                        }
+                        AppScreenState.INBOX -> {
+                            InboxMainScreen(state = state, vm = vm)
+                        }
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(NuvioTokens.GlassElevated.copy(alpha = 0.95f))
-                            .border(1.dp, accent.copy(alpha = 0.6f), CircleShape)
-                            .padding(horizontal = 18.dp, vertical = 8.dp)
-                    ) {
-                        Text(msg, color = NuvioTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+
+                if (state.showAccountModal) {
+                    AccountSwitcherDialog(
+                        accounts = state.accounts,
+                        activeIndex = state.activeAccountIndex,
+                        accent = accent,
+                        onSelect = { vm.switchAccount(it) },
+                        onAddAccount = {
+                            vm.toggleAccountModal(false)
+                            vm.toggleAddAccountDialog(true)
+                        },
+                        onRemoveAccount = { vm.removeAccount(it) },
+                        onDismiss = { vm.toggleAccountModal(false) }
+                    )
+                }
+
+                if (state.showAddAccountDialog) {
+                    AddAccountDialog(
+                        accent = accent,
+                        isLoading = state.isLoading,
+                        onSave = { acc, cb -> vm.addAccount(acc, cb) },
+                        onDismiss = { vm.toggleAddAccountDialog(false) }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = state.statusToast != null,
+                    enter = slideInVertically { -it } + fadeIn(),
+                    exit = slideOutVertically { -it } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 68.dp)
+                ) {
+                    state.statusToast?.let { msg ->
+                        LaunchedEffect(msg) {
+                            delay(2000)
+                            vm.clearToast()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(NuvioTokens.GlassElevated.copy(alpha = 0.95f))
+                                .border(1.dp, accent.copy(alpha = 0.6f), CircleShape)
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                        ) {
+                            Text(msg, color = NuvioTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
@@ -255,12 +354,12 @@ fun NuvioMailApp(vm: MailViewModel = viewModel()) {
 @Composable
 fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
     val config = state.customization
-    val accent = Color(config.accentColorHex)
+    val effectiveAccentHex = state.effectiveAccentHex
+    val accent = Color(effectiveAccentHex)
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val gridColumns = if (maxWidth >= 600.dp) 2 else 1
-
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Top Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -271,11 +370,23 @@ fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
                 UserIdentityPill(
                     account = state.activeAccount,
                     customization = config,
+                    effectiveAccentHex = effectiveAccentHex,
                     onTap = { vm.toggleAccountModal(true) },
                     onSwipeCycle = { delta -> vm.cycleAccount(delta) }
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.isBackgroundSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = accent
+                        )
+                    }
+
                     IconButton(
                         onClick = { vm.refreshInbox() },
                         modifier = Modifier
@@ -310,8 +421,10 @@ fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
                 }
             }
 
+            // Search Pill
             LiquidGlassCard(
                 customization = config,
+                effectiveAccentHex = effectiveAccentHex,
                 opacityOverride = config.headerOpacity,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -333,8 +446,13 @@ fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
                         value = state.searchQuery,
                         onValueChange = { vm.updateSearch(it) },
                         placeholder = {
+                            val scopeLabel = if (state.currentFolder == MailFolder.INBOX && state.currentSubBox != InboxSubBox.ALL) {
+                                state.currentSubBox.label.lowercase()
+                            } else {
+                                state.currentFolder.label.lowercase()
+                            }
                             Text(
-                                text = "Search ${state.currentFolder.label.lowercase()}...",
+                                text = "Search $scopeLabel...",
                                 color = NuvioTokens.TextMuted,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -359,14 +477,59 @@ fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
                 }
             }
 
+            // Filter Chips Row
+            if (state.accounts.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(InboxFilter.entries) { filter ->
+                        val selected = state.activeFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) accent
+                                    else NuvioTokens.GlassElevated.copy(alpha = config.headerOpacity)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) Color.White.copy(alpha = 0.45f) else NuvioTokens.BorderSubtle,
+                                    CircleShape
+                                )
+                                .clickable { vm.setFilter(filter) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = filter.label,
+                                color = if (selected) Color(0xFF04121C) else NuvioTokens.TextSecondary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             AnimatedVisibility(visible = state.errorBanner != null, enter = fadeIn(), exit = fadeOut()) {
                 state.errorBanner?.let { err ->
-                    Text(
-                        text = err,
-                        color = NuvioTokens.Danger,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = err,
+                            color = NuvioTokens.Danger,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { vm.refreshInbox() }) {
+                            Text("Retry", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
 
@@ -379,6 +542,7 @@ fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
                 ) {
                     LiquidGlassCard(
                         customization = config,
+                        effectiveAccentHex = effectiveAccentHex,
                         isHighlighted = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -415,50 +579,116 @@ fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
                     }
                 }
             } else if (state.isLoading && state.messages.isEmpty()) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridColumns),
+                LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
-                    verticalArrangement = Arrangement.spacedBy(config.density.spacingDp.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(config.density.spacingDp.dp)
                 ) {
                     items(6) { ShimmerEmailSkeleton(config) }
                 }
-            } else if (state.filteredMessages.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 80.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No messages in ${state.currentFolder.label}",
-                        color = NuvioTokens.TextMuted,
-                        fontSize = 14.sp
-                    )
-                }
             } else {
-                AnimatedContent(
-                    targetState = state.currentFolder,
-                    transitionSpec = {
-                        (fadeIn(tween(220)) + slideInVertically { 18 }) togetherWith
-                            (fadeOut(tween(150)))
-                    },
-                    label = "folderListTransition"
-                ) { _ ->
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(gridColumns),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
-                        verticalArrangement = Arrangement.spacedBy(config.density.spacingDp.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(state.filteredMessages, key = { "${it.folder}_${it.uid}" }) { email ->
-                            SwipeableEmailCard(
-                                email = email,
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(config.density.spacingDp.dp)
+                ) {
+                    if (state.currentFolder == MailFolder.INBOX && state.currentSubBox == InboxSubBox.ALL && state.searchQuery.isBlank()) {
+                        item(key = "quick_catch_up") {
+                            QuickCatchUpCarousel(
+                                messages = state.quickCatchUpMessages,
+                                brandLogos = state.brandLogos,
                                 customization = config,
-                                onClick = { vm.openMessage(email) },
-                                onSwipeLeft = { vm.triggerSwipeAction(email, config.swipeLeftAction) },
-                                onSwipeRight = { vm.triggerSwipeAction(email, config.swipeRightAction) }
+                                effectiveAccentHex = effectiveAccentHex,
+                                onOpenMessage = { vm.openMessage(it) }
                             )
+                        }
+                    }
+
+                    if (state.feedItems.isEmpty()) {
+                        item(key = "empty_feed") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 64.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No messages in ${state.currentFolder.label}",
+                                    color = NuvioTokens.TextMuted,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    } else {
+                        items(state.feedItems, key = { it.itemKey }) { feedItem ->
+                            when (feedItem) {
+                                is FeedListItem.PeriodDivider -> {
+                                    PeriodDividerHeader(
+                                        divider = feedItem,
+                                        accent = accent,
+                                        onToggle = { vm.togglePeriodCollapse(feedItem.key) }
+                                    )
+                                }
+                                is FeedListItem.BundleCard -> {
+                                    SenderBundleCard(
+                                        bundle = feedItem.bundle,
+                                        isExpanded = feedItem.isExpanded,
+                                        brandBitmap = state.brandLogos[feedItem.bundle.senderDomain],
+                                        customization = config,
+                                        effectiveAccentHex = effectiveAccentHex,
+                                        onToggleExpand = { vm.toggleBundleExpand(feedItem.bundle.bundleKey) }
+                                    )
+                                }
+                                is FeedListItem.SingleMessageCard -> {
+                                    Box(
+                                        modifier = if (feedItem.isSubItem) Modifier.padding(start = 14.dp) else Modifier
+                                    ) {
+                                        SwipeableEmailCard(
+                                            email = feedItem.message,
+                                            brandBitmap = state.brandLogos[feedItem.message.senderDomain],
+                                            customization = config,
+                                            effectiveAccentHex = effectiveAccentHex,
+                                            onClick = { vm.openMessage(feedItem.message) },
+                                            onTriggerAction = { action ->
+                                                vm.triggerSwipeAction(feedItem.message, action)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.hasMoreHistory) {
+                            item(key = "load_more_history") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Button(
+                                        onClick = { vm.loadMoreHistory() },
+                                        enabled = !state.isLoadingMore,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = NuvioTokens.GlassElevated.copy(alpha = 0.85f)
+                                        ),
+                                        shape = CircleShape
+                                    ) {
+                                        if (state.isLoadingMore) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = accent
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            text = if (state.isLoadingMore) "Loading older emails..." else "Load older emails",
+                                            color = accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -468,29 +698,86 @@ fun InboxMainScreen(state: MailUiState, vm: MailViewModel) {
         FloatingLiquidPillBar(
             visibleFolders = config.visibleFolders,
             currentFolder = state.currentFolder,
+            currentSubBox = state.currentSubBox,
             customization = config,
+            effectiveAccentHex = effectiveAccentHex,
             onSelectFolder = { vm.selectFolder(it) },
+            onSelectSubBox = { vm.selectSubBox(it) },
             onComposeClick = { vm.openCompose() },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 }
 
+private fun swipeActionIcon(action: SwipeAction): ImageVector = when (action) {
+    SwipeAction.NONE -> Icons.Rounded.Close
+    SwipeAction.TOGGLE_READ -> Icons.Rounded.MarkEmailRead
+    SwipeAction.STAR -> Icons.Rounded.Star
+    SwipeAction.ARCHIVE -> Icons.Rounded.AllInbox
+    SwipeAction.DELETE -> Icons.Rounded.DeleteOutline
+    SwipeAction.SPAM -> Icons.Rounded.ReportGmailerrorred
+}
+
 @Composable
 fun SwipeableEmailCard(
     email: EmailMessage,
+    brandBitmap: Bitmap?,
     customization: UiCustomization,
+    effectiveAccentHex: Long,
     onClick: () -> Unit,
-    onSwipeLeft: () -> Unit,
-    onSwipeRight: () -> Unit
+    onTriggerAction: (SwipeAction) -> Unit
 ) {
-    val accent = Color(customization.accentColorHex)
+    val accent = Color(effectiveAccentHex)
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
     var offsetX by remember { mutableFloatStateOf(0f) }
+    var isWarpingOut by remember { mutableStateOf(false) }
+    var lastStageCrossed by remember { mutableIntStateOf(0) }
+
+    val shortThreshold = 110f
+    val longThreshold = 235f
+
+    val activeSwipeAction: SwipeAction = when {
+        offsetX >= longThreshold -> customization.swipeRightLongAction
+        offsetX >= shortThreshold -> customization.swipeRightShortAction
+        offsetX <= -longThreshold -> customization.swipeLeftLongAction
+        offsetX <= -shortThreshold -> customization.swipeLeftShortAction
+        else -> SwipeAction.NONE
+    }
+
     val animatedOffsetX by animateFloatAsState(
-        targetValue = offsetX,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isWarpingOut) 520f else offsetX,
+        animationSpec = if (isWarpingOut) {
+            tween(280, easing = FastOutSlowInEasing)
+        } else {
+            spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+        },
         label = "cardSwipeOffset"
+    )
+
+    val warpScale by animateFloatAsState(
+        targetValue = if (isWarpingOut) 0.14f else 1f,
+        animationSpec = tween(280, easing = FastOutSlowInEasing),
+        label = "warpScale"
+    )
+
+    val warpRotation by animateFloatAsState(
+        targetValue = if (isWarpingOut) 22f else (offsetX / 45f).coerceIn(-6f, 6f),
+        animationSpec = tween(260),
+        label = "warpRotation"
+    )
+
+    val warpTranslateY by animateFloatAsState(
+        targetValue = if (isWarpingOut) 220f else 0f,
+        animationSpec = tween(280, easing = FastOutSlowInEasing),
+        label = "warpY"
+    )
+
+    val warpAlpha by animateFloatAsState(
+        targetValue = if (isWarpingOut) 0f else 1f,
+        animationSpec = tween(250),
+        label = "warpAlpha"
     )
 
     val shortSubject = remember(email.subject) {
@@ -498,124 +785,187 @@ fun SwipeableEmailCard(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
-            .pointerInput(email.uid) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (offsetX > 150f) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onSwipeRight()
-                        } else if (offsetX < -150f) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onSwipeLeft()
-                        }
-                        offsetX = 0f
-                    },
-                    onDragCancel = { offsetX = 0f },
-                    onHorizontalDrag = { _, dragAmount ->
-                        offsetX = (offsetX + dragAmount).coerceIn(-230f, 230f)
-                    }
-                )
-            }
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
     ) {
-        LiquidGlassCard(
-            customization = customization,
-            isHighlighted = !email.isRead,
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // Coloured Swipe Reveal Pill Behind Card
+        if (abs(offsetX) > 20f && activeSwipeAction != SwipeAction.NONE) {
+            val actionColor = Color(activeSwipeAction.colorHex)
+            val isRightSwipe = offsetX > 0f
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        horizontal = 14.dp,
-                        vertical = customization.density.verticalPaddingDp.dp
-                    ),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = if (isRightSwipe) Arrangement.Start else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (customization.showAvatars) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (!email.isRead) accent.copy(alpha = 0.24f)
-                                else Color.White.copy(alpha = 0.08f)
-                            )
-                            .border(
-                                1.2.dp,
-                                if (!email.isRead) accent.copy(alpha = 0.65f) else NuvioTokens.BorderSubtle,
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = email.senderName.take(1).uppercase(),
-                            color = if (!email.isRead) accent else NuvioTokens.TextSecondary,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(actionColor.copy(alpha = 0.24f))
+                        .border(1.2.dp, actionColor.copy(alpha = 0.8f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = swipeActionIcon(activeSwipeAction),
+                        contentDescription = activeSwipeAction.label,
+                        tint = actionColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = activeSwipeAction.label,
+                        color = actionColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
+                .graphicsLayer {
+                    scaleX = warpScale
+                    scaleY = warpScale
+                    rotationZ = warpRotation
+                    translationY = warpTranslateY
+                    alpha = warpAlpha
+                }
+                .pointerInput(email.uid, customization) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val chosen = activeSwipeAction
+                            if (chosen != SwipeAction.NONE) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (chosen == SwipeAction.DELETE || chosen == SwipeAction.SPAM || chosen == SwipeAction.ARCHIVE) {
+                                    isWarpingOut = true
+                                    scope.launch {
+                                        delay(260)
+                                        onTriggerAction(chosen)
+                                    }
+                                } else {
+                                    onTriggerAction(chosen)
+                                }
+                            }
+                            offsetX = 0f
+                            lastStageCrossed = 0
+                        },
+                        onDragCancel = {
+                            offsetX = 0f
+                            lastStageCrossed = 0
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            offsetX = (offsetX + dragAmount).coerceIn(-340f, 340f)
+                            val stage = when {
+                                abs(offsetX) >= longThreshold -> 2
+                                abs(offsetX) >= shortThreshold -> 1
+                                else -> 0
+                            }
+                            if (stage != lastStageCrossed) {
+                                lastStageCrossed = stage
+                                if (stage > 0) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        }
+                    )
+                }
+        ) {
+            LiquidGlassCard(
+                customization = customization,
+                effectiveAccentHex = effectiveAccentHex,
+                isHighlighted = !email.isRead,
+                watermarkBitmap = brandBitmap,
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = 14.dp,
+                            vertical = customization.density.verticalPaddingDp.dp
+                        ),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (customization.showAvatars) {
+                        SenderAvatarBadge(
+                            senderName = email.senderName,
+                            brandBitmap = brandBitmap,
+                            isUnread = !email.isRead,
+                            accent = accent
                         )
                     }
-                }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (!email.isRead) {
-                                Box(
-                                    Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(accent)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (!email.isRead) {
+                                    Box(
+                                        Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(accent)
+                                    )
+                                }
+                                Text(
+                                    text = email.senderName,
+                                    color = if (!email.isRead) accent else NuvioTokens.TextSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                if (email.isStarred) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = "Starred",
+                                        tint = NuvioTokens.Warning,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                             Text(
-                                text = email.senderName,
-                                color = if (!email.isRead) accent else NuvioTokens.TextSecondary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = email.dateFormatted,
+                                color = NuvioTokens.TextMuted,
+                                fontSize = 11.sp
                             )
                         }
+
                         Text(
-                            text = email.dateFormatted,
-                            color = NuvioTokens.TextMuted,
-                            fontSize = 11.sp
+                            text = shortSubject,
+                            color = if (!email.isRead) Color.White else NuvioTokens.TextPrimary.copy(alpha = 0.88f),
+                            fontWeight = if (!email.isRead) FontWeight.Bold else FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                            text = email.snippet,
+                            color = NuvioTokens.TextMuted.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            maxLines = customization.previewLines,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    Text(
-                        text = shortSubject,
-                        color = if (!email.isRead) Color.White else NuvioTokens.TextPrimary.copy(alpha = 0.88f),
-                        fontWeight = if (!email.isRead) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Text(
-                        text = email.snippet,
-                        color = NuvioTokens.TextMuted.copy(alpha = 0.82f),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        maxLines = customization.previewLines,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -625,12 +975,15 @@ fun SwipeableEmailCard(
 @Composable
 fun EmailReaderScreen(
     message: EmailMessage,
+    isLoadingBody: Boolean,
+    brandBitmap: Bitmap?,
     customization: UiCustomization,
+    effectiveAccentHex: Long,
     onBack: () -> Unit,
     onReply: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val accent = Color(customization.accentColorHex)
+    val accent = Color(effectiveAccentHex)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -657,6 +1010,7 @@ fun EmailReaderScreen(
 
         LiquidGlassCard(
             customization = customization,
+            effectiveAccentHex = effectiveAccentHex,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -681,22 +1035,16 @@ fun EmailReaderScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(accent.copy(alpha = 0.22f))
-                                .border(1.dp, accent.copy(alpha = 0.5f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = message.senderName.take(1).uppercase(),
-                                color = accent,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        SenderAvatarBadge(
+                            senderName = message.senderName,
+                            brandBitmap = brandBitmap,
+                            isUnread = false,
+                            accent = accent,
+                            sizeDp = 38
+                        )
                         Column {
                             Text(message.senderName, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(message.senderEmail, color = NuvioTokens.TextMuted, fontSize = 12.sp)
@@ -705,6 +1053,15 @@ fun EmailReaderScreen(
                     Text(message.dateFormatted, color = NuvioTokens.TextMuted, fontSize = 12.sp)
                 }
                 HorizontalDivider(color = NuvioTokens.BorderSubtle)
+                if (isLoadingBody) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
+                        Text("Loading full message...", color = NuvioTokens.TextMuted, fontSize = 12.sp)
+                    }
+                }
                 Text(
                     text = message.bodyText,
                     color = NuvioTokens.TextSecondary,
@@ -719,11 +1076,12 @@ fun EmailReaderScreen(
 @Composable
 fun ComposeScreen(
     state: MailUiState,
+    effectiveAccentHex: Long,
     onClose: () -> Unit,
     onUpdate: (String?, String?, String?) -> Unit,
     onSend: () -> Unit
 ) {
-    val accent = Color(state.customization.accentColorHex)
+    val accent = Color(effectiveAccentHex)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -753,6 +1111,7 @@ fun ComposeScreen(
 
         LiquidGlassCard(
             customization = state.customization,
+            effectiveAccentHex = effectiveAccentHex,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -798,13 +1157,15 @@ fun ComposeScreen(
 @Composable
 fun CustomizationSettingsScreen(
     customization: UiCustomization,
+    effectiveAccentHex: Long,
     activeAccount: EmailAccount?,
     onUpdateDisplayName: (String) -> Unit,
     onUpdate: ((UiCustomization) -> UiCustomization) -> Unit,
     onClose: () -> Unit
 ) {
-    val accent = Color(customization.accentColorHex)
+    val accent = Color(effectiveAccentHex)
     var nameInput by remember(activeAccount?.id) { mutableStateOf(activeAccount?.displayName ?: "") }
+    var urlInput by remember(customization.onlineWallpaperUrl) { mutableStateOf(customization.onlineWallpaperUrl) }
 
     Column(
         modifier = Modifier
@@ -824,8 +1185,9 @@ fun CustomizationSettingsScreen(
             }
         }
 
+        // Account Name
         if (activeAccount != null) {
-            LiquidGlassCard(customization = customization, modifier = Modifier.fillMaxWidth()) {
+            LiquidGlassCard(customization = customization, effectiveAccentHex = effectiveAccentHex, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Account Display Name", color = NuvioTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
                     Row(
@@ -850,30 +1212,209 @@ fun CustomizationSettingsScreen(
             }
         }
 
-        LiquidGlassCard(customization = customization, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Accent Glow", color = NuvioTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    NuvioTokens.AccentPresets.forEach { (_, hex) ->
-                        val selected = customization.accentColorHex == hex
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .border(
-                                    if (selected) 3.dp else 1.dp,
-                                    if (selected) Color.White else Color.Transparent,
-                                    CircleShape
-                                )
-                                .clickable { onUpdate { it.copy(accentColorHex = hex) } }
+        // Background Theme, Gradients, Monet & Online Wallpapers
+        LiquidGlassCard(customization = customization, effectiveAccentHex = effectiveAccentHex, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Background & Wallpaper", color = NuvioTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(BackgroundMode.entries) { mode ->
+                        FilterChip(
+                            selected = customization.backgroundMode == mode,
+                            onClick = { onUpdate { it.copy(backgroundMode = mode) } },
+                            label = { Text(mode.label, fontSize = 12.sp) }
                         )
+                    }
+                }
+
+                if (customization.backgroundMode == BackgroundMode.GRADIENT) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(NuvioTokens.GradientPresets) { preset ->
+                            val selected = customization.gradientPresetId == preset.id
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable {
+                                    onUpdate { it.copy(gradientPresetId = preset.id) }
+                                }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(preset.colors.map { Color(it) }))
+                                        .border(if (selected) 2.5.dp else 1.dp, if (selected) Color.White else NuvioTokens.BorderSubtle, CircleShape)
+                                )
+                                Text(preset.name, color = NuvioTokens.TextMuted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                if (customization.backgroundMode == BackgroundMode.ONLINE_IMAGE) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(NuvioTokens.OnlineWallpapers) { wp ->
+                            FilterChip(
+                                selected = customization.onlineWallpaperUrl == wp.url,
+                                onClick = {
+                                    urlInput = wp.url
+                                    onUpdate { it.copy(onlineWallpaperUrl = wp.url) }
+                                },
+                                label = { Text(wp.name, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = { urlInput = it },
+                            label = { Text("Image URL") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { onUpdate { it.copy(onlineWallpaperUrl = urlInput.trim()) } },
+                            colors = ButtonDefaults.buttonColors(containerColor = accent),
+                            shape = CircleShape
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                    Text("Wallpaper Dimming: ${(customization.backgroundDimAlpha * 100).toInt()}%", color = NuvioTokens.TextSecondary, fontSize = 12.sp)
+                    Slider(
+                        value = customization.backgroundDimAlpha,
+                        onValueChange = { v -> onUpdate { it.copy(backgroundDimAlpha = v) } },
+                        valueRange = 0.15f..0.85f
+                    )
+                }
+
+                if (customization.backgroundMode != BackgroundMode.MONET) {
+                    Text("Accent Glow", color = NuvioTokens.TextSecondary, fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NuvioTokens.AccentPresets.forEach { (_, hex) ->
+                            val selected = customization.accentColorHex == hex
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex))
+                                    .border(
+                                        if (selected) 3.dp else 1.dp,
+                                        if (selected) Color.White else Color.Transparent,
+                                        CircleShape
+                                    )
+                                    .clickable { onUpdate { it.copy(accentColorHex = hex) } }
+                            )
+                        }
                     }
                 }
             }
         }
 
-        LiquidGlassCard(customization = customization, modifier = Modifier.fillMaxWidth()) {
+        // Sync Frequency & Inbox Organization
+        LiquidGlassCard(customization = customization, effectiveAccentHex = effectiveAccentHex, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Auto-Sync Frequency", color = NuvioTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SyncFrequency.entries) { freq ->
+                        FilterChip(
+                            selected = customization.syncFrequency == freq,
+                            onClick = { onUpdate { it.copy(syncFrequency = freq) } },
+                            label = { Text(freq.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Bundle Senders Per Day", color = NuvioTokens.TextPrimary)
+                        Text("Group multiple emails from the same sender on the same day", color = NuvioTokens.TextMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = customization.bundleSendersPerDay,
+                        onCheckedChange = { v -> onUpdate { it.copy(bundleSendersPerDay = v) } }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Quick Catch-Up Carousel", color = NuvioTokens.TextPrimary)
+                        Text("Smart top carousel with brand logo backdrops", color = NuvioTokens.TextMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = customization.showQuickCatchUp,
+                        onCheckedChange = { v -> onUpdate { it.copy(showQuickCatchUp = v) } }
+                    )
+                }
+
+                if (customization.showQuickCatchUp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CatchUpCardShape.entries.forEach { shape ->
+                            FilterChip(
+                                selected = customization.catchUpShape == shape,
+                                onClick = { onUpdate { it.copy(catchUpShape = shape) } },
+                                label = { Text("${shape.label} Cards") }
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Brand Logo Watermarks", color = NuvioTokens.TextPrimary)
+                        Text("Show subtle sender logos on email cards", color = NuvioTokens.TextMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = customization.showBrandWatermarks,
+                        onCheckedChange = { v -> onUpdate { it.copy(showBrandWatermarks = v) } }
+                    )
+                }
+            }
+        }
+
+        // Custom Multi-Stage Swipe Gestures
+        LiquidGlassCard(customization = customization, effectiveAccentHex = effectiveAccentHex, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Multi-Stage Swipe Gestures", color = NuvioTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+                SwipeActionSelectorRow(
+                    label = "Short Swipe Right",
+                    current = customization.swipeRightShortAction,
+                    onSelect = { act -> onUpdate { it.copy(swipeRightShortAction = act) } }
+                )
+                SwipeActionSelectorRow(
+                    label = "Deep Swipe Right",
+                    current = customization.swipeRightLongAction,
+                    onSelect = { act -> onUpdate { it.copy(swipeRightLongAction = act) } }
+                )
+                SwipeActionSelectorRow(
+                    label = "Short Swipe Left",
+                    current = customization.swipeLeftShortAction,
+                    onSelect = { act -> onUpdate { it.copy(swipeLeftShortAction = act) } }
+                )
+                SwipeActionSelectorRow(
+                    label = "Deep Swipe Left",
+                    current = customization.swipeLeftLongAction,
+                    onSelect = { act -> onUpdate { it.copy(swipeLeftLongAction = act) } }
+                )
+            }
+        }
+
+        // Glass Opacity & Layout
+        LiquidGlassCard(customization = customization, effectiveAccentHex = effectiveAccentHex, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -914,11 +1455,7 @@ fun CustomizationSettingsScreen(
                     onValueChange = { v -> onUpdate { it.copy(cornerRadiusDp = v.toInt()) } },
                     valueRange = 4f..28f
                 )
-            }
-        }
 
-        LiquidGlassCard(customization = customization, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -944,60 +1481,26 @@ fun CustomizationSettingsScreen(
                         )
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Show Sender Avatars", color = NuvioTokens.TextPrimary)
-                    Switch(
-                        checked = customization.showAvatars,
-                        onCheckedChange = { v -> onUpdate { it.copy(showAvatars = v) } }
-                    )
-                }
-
-                Text("Preview Lines: ${customization.previewLines}", color = NuvioTokens.TextSecondary, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1, 2, 3).forEach { lines ->
-                        FilterChip(
-                            selected = customization.previewLines == lines,
-                            onClick = { onUpdate { it.copy(previewLines = lines) } },
-                            label = { Text("$lines Line${if (lines > 1) "s" else ""}") }
-                        )
-                    }
-                }
             }
         }
+    }
+}
 
-        LiquidGlassCard(customization = customization, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Bottom Pill Bar Tabs", color = NuvioTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
-                MailFolder.entries.forEach { folder ->
-                    val enabled = customization.visibleFolders.contains(folder)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(folder.label, color = NuvioTokens.TextSecondary)
-                        Checkbox(
-                            checked = enabled,
-                            onCheckedChange = { checked ->
-                                onUpdate { cfg ->
-                                    val next = if (checked) {
-                                        (cfg.visibleFolders + folder).distinct()
-                                    } else if (cfg.visibleFolders.size > 1) {
-                                        cfg.visibleFolders - folder
-                                    } else {
-                                        cfg.visibleFolders
-                                    }
-                                    cfg.copy(visibleFolders = next)
-                                }
-                            }
-                        )
-                    }
-                }
+@Composable
+private fun SwipeActionSelectorRow(
+    label: String,
+    current: SwipeAction,
+    onSelect: (SwipeAction) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = NuvioTokens.TextSecondary, fontSize = 12.sp)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(SwipeAction.entries) { action ->
+                FilterChip(
+                    selected = current == action,
+                    onClick = { onSelect(action) },
+                    label = { Text(action.label, fontSize = 11.sp) }
+                )
             }
         }
     }
