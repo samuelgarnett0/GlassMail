@@ -6,6 +6,18 @@ import com.leumas.glassmail.model.EmailMessage
 import com.leumas.glassmail.model.MailAccount
 import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
+import jakarta.mail.Authenticator
+import jakarta.mail.FetchProfile
+import jakarta.mail.Flags
+import jakarta.mail.Folder
+import jakarta.mail.Message
+import jakarta.mail.Multipart
+import jakarta.mail.Part
+import jakarta.mail.PasswordAuthentication
+import jakarta.mail.Session
+import jakarta.mail.Transport
+import jakarta.mail.internet.InternetAddress
+import jakarta.mail.internet.MimeMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -14,18 +26,6 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Properties
-import javax.mail.Authenticator
-import javax.mail.FetchProfile
-import javax.mail.Flags
-import javax.mail.Folder
-import javax.mail.Message
-import javax.mail.Multipart
-import javax.mail.Part
-import javax.mail.PasswordAuthentication
-import javax.mail.Session
-import javax.mail.Transport
-import javax.mail.internet.InternetAddress
-import javax.mail.internet.MimeMessage
 
 object ImapSmtpMailClient {
 

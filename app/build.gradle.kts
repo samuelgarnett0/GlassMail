@@ -54,6 +54,7 @@ android {
             excludes += "META-INF/LICENSE.md"
             excludes += "META-INF/LICENSE.txt"
             excludes += "META-INF/NOTICE.txt"
+            excludes += "META-INF/DEPENDENCIES"
         }
     }
 }
@@ -74,8 +75,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Real IMAP / SMTP Mail Engine (Gmail App Password, Outlook, iCloud, Custom IMAP)
-    implementation("com.sun.mail:android-mail:1.6.7")
-    implementation("com.sun.mail:android-activation:1.6.7")
+    implementation("org.eclipse.angus:jakarta.mail:2.0.3")
 
     // Local Offline SQLite Cache (Room)
     val roomVersion = "2.6.1"

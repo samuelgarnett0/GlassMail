@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -213,7 +214,7 @@ fun GlassBottomBar(
                         }
                         .pointerInput(destinations.size) {
                             detectDragGestures(
-                                onDragStart = { offset ->
+                                onDragStart = { offset: Offset ->
                                     if (inboxPullUpActive) return@detectDragGestures
                                     val slotWidth = rowWidthPx.toFloat() / destinations.size
                                     val idx = (offset.x / slotWidth).toInt().coerceIn(0, destinations.lastIndex)
@@ -231,8 +232,8 @@ fun GlassBottomBar(
                                 onDragCancel = {
                                     scrubbingIndex = null
                                 },
-                                onHorizontalDrag = { change, _ ->
-                                    if (inboxPullUpActive) return@onHorizontalDrag
+                                onDrag = { change: PointerInputChange, _: Offset ->
+                                    if (inboxPullUpActive) return@detectDragGestures
                                     change.consume()
                                     val slotWidth = rowWidthPx.toFloat() / destinations.size
                                     val idx = (change.position.x / slotWidth).toInt().coerceIn(0, destinations.lastIndex)
@@ -310,10 +311,10 @@ fun GlassBottomBar(
                                             inboxPullUpOffsetY = 0f
                                             hoveredCategoryIndex = null
                                         },
-                                        onVerticalDrag = { change, dragAmount ->
+                                        onDrag = { change: PointerInputChange, dragAmount: Offset ->
                                             change.consume()
                                             inboxPullUpActive = true
-                                            inboxPullUpOffsetY = (inboxPullUpOffsetY + dragAmount).coerceAtMost(0f)
+                                            inboxPullUpOffsetY = (inboxPullUpOffsetY + dragAmount.y).coerceAtMost(0f)
                                             val stepPx = 110f
                                             val stepsUp = ((-inboxPullUpOffsetY) / stepPx).toInt()
                                             val nextIdx = (categories.lastIndex - stepsUp).coerceIn(0, categories.lastIndex)

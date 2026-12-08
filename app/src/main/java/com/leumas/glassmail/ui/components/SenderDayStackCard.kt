@@ -5,7 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,412 +24,473 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.LocalShipping
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.leumas.glassmail.data.remote.SenderLogoLookup
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leumas.glassmail.domain.EmailInfoExtractor
+import com.leumas.glassmail.domain.SenderBrandResolver
 import com.leumas.glassmail.model.EmailMessage
-import com.leumas.glassmail.model.GlassCustomization
-import com.leumas.glassmail.model.KeyInfoChip
-import com.leumas.glassmail.model.SenderDayCardStack
+import com.leumas.glassmail.model.GlassStyleMode
+import com.leumas.glassmail.model.GlassThemeConfig
 import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlin.math.roundToInt
-
-@Composable
-fun SenderDayStackCard(
-    stack: SenderDayCardStack,
-    customization: GlassCustomization,
-    accentColor: Color,
-    onOpenFullEmail: (EmailMessage) -> Unit,
-    onLongPressSummary: (EmailMessage) -> Unit,
-    onToggleStar: (EmailMessage) -> Unit,
-    onSecondaryAction: (EmailMessage) -> Unit,
-    onDiscardToBin: (EmailMessage, Offset) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var expanded by remember(stack.senderKey) { mutableStateOf(false) }
-    val corner = customization.cornerRadiusDp.dp
-
-    if (stack.count == 1) {
-        SingleEmailGlassRow(
-            email = stack.topEmail,
-            customization = customization,
-            accentColor = accentColor,
-            isBottomCardInStack = true,
-            stackCount = 1,
-            expanded = false,
-            onToggleExpand = {},
-            onOpenFullEmail = { onOpenFullEmail(stack.topEmail) },
-            onLongPressSummary = { onLongPressSummary(stack.topEmail) },
-            onToggleStar = { onToggleStar(stack.topEmail) },
-            onSecondaryAction = { onSecondaryAction(stack.topEmail) },
-            onDiscardToBin = { center -> onDiscardToBin(stack.topEmail, center) },
-            modifier = modifier
-        )
-    } else {
-        Column(
-            modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(if (expanded) 8.dp else 0.dp)
-        ) {
-            if (!expanded) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .offset(y = 10.dp)
-                            .height(68.dp)
-                            .opticalGlass(
-                                shape = RoundedCornerShape(corner),
-                                baseColor = Color(0xFF0A131C),
-                                glassOpacity = (customization.glassOpacity - 0.14f).coerceAtLeast(0.45f),
-                                refractionEnabled = customization.refractionEnabled,
-                                glowIntensity = customization.glowIntensity * 0.4f,
-                                accentColor = accentColor
-                            )
-                    )
-                    SingleEmailGlassRow(
-                        email = stack.topEmail,
-                        customization = customization,
-                        accentColor = accentColor,
-                        isBottomCardInStack = false,
-                        stackCount = stack.count,
-                        expanded = false,
-                        onToggleExpand = { expanded = true },
-                        onOpenFullEmail = { onOpenFullEmail(stack.topEmail) },
-                        onLongPressSummary = { onLongPressSummary(stack.topEmail) },
-                        onToggleStar = { onToggleStar(stack.topEmail) },
-                        onSecondaryAction = { onSecondaryAction(stack.topEmail) },
-                        onDiscardToBin = {}
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-            } else {
-                stack.emails.forEachIndexed { idx, email ->
-                    val isLastInExpanded = idx == stack.emails.lastIndex
-                    SingleEmailGlassRow(
-                        email = email,
-                        customization = customization,
-                        accentColor = accentColor,
-                        isBottomCardInStack = isLastInExpanded,
-                        stackCount = if (idx == 0) stack.count else 1,
-                        expanded = idx == 0,
-                        onToggleExpand = { if (idx == 0) expanded = false },
-                        onOpenFullEmail = { onOpenFullEmail(email) },
-                        onLongPressSummary = { onLongPressSummary(email) },
-                        onToggleStar = { onToggleStar(email) },
-                        onSecondaryAction = { onSecondaryAction(email) },
-                        onDiscardToBin = { center ->
-                            if (isLastInExpanded) {
-                                onDiscardToBin(email, center)
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SingleEmailGlassRow(
-    email: EmailMessage,
-    customization: GlassCustomization,
+fun SenderDayStackCard(
+    messages: List<EmailMessage>,
+    config: GlassThemeConfig,
     accentColor: Color,
-    isBottomCardInStack: Boolean,
-    stackCount: Int,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onOpenFullEmail: () -> Unit,
-    onLongPressSummary: () -> Unit,
-    onToggleStar: () -> Unit,
-    onSecondaryAction: () -> Unit,
-    onDiscardToBin: (Offset) -> Unit,
+    onOpenFullEmail: (EmailMessage) -> Unit,
+    onQuickSummary: (EmailMessage) -> Unit,
+    onSlightSwipeLeft: (EmailMessage) -> Unit,
+    onFullSwipeLeft: (EmailMessage) -> Unit,
+    onSlightSwipeRight: (EmailMessage) -> Unit,
+    onFullSwipeRight: (EmailMessage) -> Unit,
+    onToggleStar: (EmailMessage) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (messages.isEmpty()) return
+
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val offsetX = remember(email.id) { Animatable(0f) }
-    var cardCenterInRoot by remember { mutableStateOf(Offset.Zero) }
+    var topIndex by remember(messages.map { it.id }) { mutableIntStateOf(0) }
+    val safeIndex = topIndex.coerceIn(0, messages.lastIndex)
+    val activeEmail = messages[safeIndex]
 
-    val corner = customization.cornerRadiusDp.dp
-    val deleteThreshold = 230f
-    val secondaryThreshold = -210f
+    val brand = remember(activeEmail.senderName, activeEmail.senderEmail) {
+        SenderBrandResolver.resolve(activeEmail.senderName, activeEmail.senderEmail)
+    }
+    var resolvedLogoUrl by remember(activeEmail.senderEmail) {
+        mutableStateOf(
+            activeEmail.imageUrls.firstOrNull { !it.startsWith("data:") }
+                ?: SenderLogoLookup.cachedLogoForEmail(activeEmail.senderEmail)
+        )
+    }
+    LaunchedEffect(activeEmail.senderEmail, activeEmail.imageUrls) {
+        if (resolvedLogoUrl == null) {
+            resolvedLogoUrl = SenderLogoLookup.findFirstGoogleImageLogo(activeEmail.senderEmail)
+        }
+    }
+    val keyPills = remember(activeEmail.id, activeEmail.subject, activeEmail.body) {
+        EmailInfoExtractor.extractPills(activeEmail.subject, activeEmail.body)
+    }
+
+    var cardWidthPx by remember { mutableIntStateOf(1) }
+    val dragOffsetX = remember { Animatable(0f) }
+    var lastHapticStage by remember { mutableIntStateOf(0) }
+
+    val cardRadius = config.cardCornerRadiusDp.dp
+    val glowStrength = if (config.softGlowEnabled) config.cardGlowIntensity.coerceIn(0f, 0.75f) else 0f
+    val baseGlassColor = when (config.styleMode) {
+        GlassStyleMode.LIQUID_GLASS -> Color(0xFF0E1B27)
+        GlassStyleMode.FROSTED -> Color(0xFF132230)
+        GlassStyleMode.SOLID -> Color(0xFF0C151E)
+    }
+
+    val swipeRatio = (dragOffsetX.value / cardWidthPx.toFloat().coerceAtLeast(1f)).coerceIn(-1f, 1f)
+    val absRatio = abs(swipeRatio)
+    val currentStage = when {
+        absRatio >= config.fullSwipeThresholdFraction -> 2
+        absRatio >= config.slightSwipeThresholdFraction -> 1
+        else -> 0
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                cardCenterInRoot = coords.boundsInRoot().center
-            }
+            .onSizeChanged { cardWidthPx = it.width.coerceAtLeast(1) }
     ) {
-        if (offsetX.value > 24f && isBottomCardInStack) {
+        if (messages.size > 1) {
+            val depthCount = (messages.size - 1).coerceAtMost(2)
+            for (layer in depthCount downTo 1) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(112.dp)
+                        .padding(horizontal = (layer * 8).dp)
+                        .offset(y = (layer * 7).dp)
+                        .opticalGlass(
+                            shape = RoundedCornerShape(cardRadius),
+                            baseColor = baseGlassColor.copy(alpha = 0.75f),
+                            glassOpacity = (config.glassOpacity - 0.1f * layer).coerceIn(0.45f, 0.95f),
+                            refractionEnabled = config.refractionEnabled,
+                            glowIntensity = glowStrength * 0.4f,
+                            accentColor = brand.brandColor
+                        )
+                )
+            }
+        }
+
+        if (absRatio > 0.04f) {
+            val isPullingRight = swipeRatio > 0f
+            val stageColor = when {
+                currentStage == 2 && !isPullingRight -> Color(0xFFFF5C7A)
+                currentStage == 2 && isPullingRight -> Color(0xFF56E39F)
+                else -> brand.brandColor
+            }
+            val stageLabel = when {
+                isPullingRight && currentStage == 2 -> "Archive"
+                isPullingRight -> "Mark Read"
+                !isPullingRight && currentStage == 2 -> "Move to Bin"
+                else -> "Star"
+            }
+            val stageIcon = when {
+                isPullingRight && currentStage == 2 -> Icons.Outlined.Archive
+                isPullingRight -> Icons.Outlined.MarkEmailRead
+                !isPullingRight && currentStage == 2 -> Icons.Outlined.DeleteOutline
+                else -> Icons.Rounded.Star
+            }
+
             Row(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(corner))
-                    .background(Color(0xFF47161E))
+                    .clip(RoundedCornerShape(cardRadius))
+                    .background(stageColor.copy(alpha = if (currentStage == 2) 0.24f else 0.12f))
                     .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (isPullingRight) Arrangement.Start else Arrangement.End
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "Delete",
-                    tint = Color(0xFFFF8A9B),
+                    imageVector = stageIcon,
+                    contentDescription = stageLabel,
+                    tint = stageColor,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Move to Bin",
-                    color = Color(0xFFFFB4BF),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        } else if (offsetX.value < -24f) {
-            Row(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(RoundedCornerShape(corner))
-                    .background(Color(0xFF102A3C))
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End
-            ) {
-                Text(
-                    text = customization.swipeSecondaryAction.label,
-                    color = accentColor,
+                    text = stageLabel,
+                    color = stageColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         }
 
-        Column(
+        Box(
             modifier = Modifier
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
+                .graphicsLayer {
+                    rotationZ = swipeRatio * 3.2f
+                }
                 .fillMaxWidth()
                 .opticalGlass(
-                    shape = RoundedCornerShape(corner),
-                    baseColor = if (email.isUnread) Color(0xFF112130) else Color(0xFF0C1620),
-                    glassOpacity = customization.glassOpacity,
-                    refractionEnabled = customization.refractionEnabled,
-                    glowIntensity = if (email.isUnread) customization.glowIntensity else customization.glowIntensity * 0.35f,
-                    isHighlighted = email.isUnread,
-                    accentColor = accentColor
+                    shape = RoundedCornerShape(cardRadius),
+                    baseColor = baseGlassColor,
+                    glassOpacity = config.glassOpacity,
+                    refractionEnabled = config.refractionEnabled,
+                    glowIntensity = glowStrength,
+                    isHighlighted = activeEmail.isUnread,
+                    accentColor = brand.brandColor,
+                    borderWidth = if (activeEmail.isUnread) 1.1.dp else 0.75.dp
                 )
-                .pointerInput(email.id, isBottomCardInStack) {
+                .pointerInput(activeEmail.id, config.slightSwipeThresholdFraction, config.fullSwipeThresholdFraction) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
+                            val ratio = dragOffsetX.value / cardWidthPx.toFloat().coerceAtLeast(1f)
                             scope.launch {
-                                val current = offsetX.value
                                 when {
-                                    isBottomCardInStack && current > deleteThreshold -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onDiscardToBin(cardCenterInRoot)
-                                        offsetX.snapTo(0f)
+                                    ratio >= config.fullSwipeThresholdFraction -> {
+                                        if (config.hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        onFullSwipeRight(activeEmail)
+                                        if (messages.size > 1) {
+                                            topIndex = (topIndex + 1) % messages.size
+                                        }
+                                        dragOffsetX.snapTo(0f)
                                     }
-                                    current < secondaryThreshold -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSecondaryAction()
-                                        offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    ratio >= config.slightSwipeThresholdFraction -> {
+                                        onSlightSwipeRight(activeEmail)
+                                        dragOffsetX.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
+                                    }
+                                    ratio <= -config.fullSwipeThresholdFraction -> {
+                                        if (config.hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        onFullSwipeLeft(activeEmail)
+                                        if (messages.size > 1) {
+                                            topIndex = (topIndex + 1) % messages.size
+                                        }
+                                        dragOffsetX.snapTo(0f)
+                                    }
+                                    ratio <= -config.slightSwipeThresholdFraction -> {
+                                        onSlightSwipeLeft(activeEmail)
+                                        dragOffsetX.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
                                     }
                                     else -> {
-                                        offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                        dragOffsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
                                     }
                                 }
+                                lastHapticStage = 0
                             }
                         },
                         onDragCancel = {
+                            lastHapticStage = 0
                             scope.launch {
-                                offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                dragOffsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
                             }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            scope.launch {
-                                val next = (offsetX.value + dragAmount).let { raw ->
-                                    if (!isBottomCardInStack && raw > 0f) raw * 0.18f else raw
-                                }
-                                offsetX.snapTo(next.coerceIn(-320f, 340f))
+                            val next = (dragOffsetX.value + dragAmount).coerceIn(-cardWidthPx * 0.85f, cardWidthPx * 0.85f)
+                            val nextMag = abs(next) / cardWidthPx.toFloat().coerceAtLeast(1f)
+                            val stage = when {
+                                nextMag >= config.fullSwipeThresholdFraction -> 2
+                                nextMag >= config.slightSwipeThresholdFraction -> 1
+                                else -> 0
                             }
+                            if (stage != lastHapticStage) {
+                                lastHapticStage = stage
+                                if (stage > 0 && config.hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                            scope.launch { dragOffsetX.snapTo(next) }
                         }
                     )
                 }
                 .combinedClickable(
-                    onClick = { onOpenFullEmail() },
+                    onClick = { onOpenFullEmail(activeEmail) },
                     onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongPressSummary()
+                        if (config.hapticsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        onQuickSummary(activeEmail)
                     }
                 )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (email.isUnread) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(accentColor)
-                        )
-                    }
-                    Text(
-                        text = email.senderName,
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = if (email.isUnread) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (stackCount > 1) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(accentColor.copy(alpha = 0.18f))
-                                .clickable { onToggleExpand() }
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "$stackCount",
-                                color = accentColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+            if (glowStrength > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    brand.brandColor.copy(alpha = glowStrength * 0.35f),
+                                    Color.Transparent,
+                                    brand.brandColor.copy(alpha = glowStrength * 0.25f)
+                                )
                             )
-                            Icon(
-                                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                contentDescription = "Expand stack",
-                                tint = accentColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (email.imageUrls.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Outlined.Image,
-                            contentDescription = "Contains images",
-                            tint = TextSecondary,
-                            modifier = Modifier
-                                .size(15.dp)
-                                .padding(end = 4.dp)
                         )
-                    }
-                    Text(
-                        text = "${email.dateGroup} • ${email.formattedTime}",
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                    IconButton(
-                        onClick = onToggleStar,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (email.isStarred) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Star",
-                            tint = if (email.isStarred) Color(0xFFFFD54F) else TextSecondary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
+                )
             }
 
-            Text(
-                text = email.subject,
-                color = TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = if (email.isUnread) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = email.preview,
-                color = TextSecondary,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (email.keyInsights.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    email.keyInsights.forEach { chip: KeyInfoChip ->
-                        val chipColor = when (chip.type) {
-                            "DELIVERY" -> Color(0xFF7CF5B8)
-                            "CODE" -> Color(0xFFFFD54F)
-                            else -> accentColor
+            if (resolvedLogoUrl != null) {
+                AsyncImage(
+                    model = resolvedLogoUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            alpha = 0.14f
+                            scaleX = 1.25f
+                            scaleY = 1.25f
                         }
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    baseGlassColor.copy(alpha = 0.85f),
+                                    baseGlassColor.copy(alpha = 0.55f),
+                                    baseGlassColor.copy(alpha = 0.78f)
+                                )
+                            )
+                        )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 10.dp)
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(brand.brandColor.copy(alpha = brand.watermarkAlpha))
+                    .border(1.dp, brand.brandColor.copy(alpha = brand.watermarkAlpha * 1.6f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = brand.shortBadge,
+                    color = brand.brandColor.copy(alpha = brand.watermarkAlpha * 2.4f),
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-1).sp
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(brand.brandColor.copy(alpha = 0.2f))
+                            .border(1.dp, brand.brandColor.copy(alpha = 0.55f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (resolvedLogoUrl != null) {
+                            AsyncImage(
+                                model = resolvedLogoUrl,
+                                contentDescription = activeEmail.senderName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Text(
+                                text = brand.shortBadge,
+                                color = brand.brandColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(chipColor.copy(alpha = 0.14f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = activeEmail.senderName,
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = if (activeEmail.isUnread) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (messages.size > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(brand.brandColor.copy(alpha = 0.22f))
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "${safeIndex + 1}/${messages.size}",
+                                        color = brand.brandColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = activeEmail.subject,
+                            color = if (activeEmail.isUnread) Color.White else TextPrimary.copy(alpha = 0.9f),
+                            fontSize = 13.sp,
+                            fontWeight = if (activeEmail.isUnread) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(Modifier.width(6.dp))
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = activeEmail.timestamp.format(DateTimeFormatter.ofPattern("HH:mm")),
+                            color = if (activeEmail.isUnread) brand.brandColor else TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (activeEmail.isUnread) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        IconButton(
+                            onClick = { onToggleStar(activeEmail) },
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = if (chip.type == "DELIVERY") Icons.Outlined.LocalShipping else Icons.Outlined.Tag,
-                                contentDescription = null,
-                                tint = chipColor,
-                                modifier = Modifier.size(13.dp)
+                                imageVector = if (activeEmail.isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = "Star",
+                                tint = if (activeEmail.isStarred) Color(0xFFFFD166) else TextSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "${chip.label}: ${chip.value}",
-                                color = chipColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        }
+                    }
+                }
+
+                if (activeEmail.preview.isNotBlank()) {
+                    Text(
+                        text = activeEmail.preview,
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 16.sp
+                    )
+                }
+
+                if (keyPills.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        keyPills.forEach { pill ->
+                            val pillTint = if (pill.isUrgent) brand.brandColor else accentColor
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(pillTint.copy(alpha = 0.16f))
+                                    .border(0.8.dp, pillTint.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = pill.label,
+                                    color = pillTint,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }

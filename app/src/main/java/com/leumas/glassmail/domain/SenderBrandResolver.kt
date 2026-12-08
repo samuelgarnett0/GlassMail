@@ -1,75 +1,75 @@
 package com.leumas.glassmail.domain
 
 import androidx.compose.ui.graphics.Color
+import kotlin.math.absoluteValue
 
-data class SenderBrandStyle(
-    val monogram: String,
-    val accentColor: Color,
-    val badgeBgColor: Color,
-    val hasRecognizedBrand: Boolean
+data class SenderBrandSpec(
+    val shortBadge: String,
+    val brandColor: Color,
+    val watermarkAlpha: Float = 0.08f
 )
 
 object SenderBrandResolver {
 
-    fun resolve(senderName: String, senderEmail: String, fallbackAccent: Color): SenderBrandStyle {
+    fun resolve(senderName: String, senderEmail: String): SenderBrandSpec {
         val key = "${senderName.lowercase()} ${senderEmail.lowercase()}"
-        val monogram = senderName.trim().firstOrNull()?.uppercase() ?: "?"
 
         return when {
-            "royal mail" in key || "royalmail" in key -> SenderBrandStyle(
-                monogram = "RM",
-                accentColor = Color(0xFFE31837),
-                badgeBgColor = Color(0xFF361118),
-                hasRecognizedBrand = true
+            "royalmail" in key || "royal mail" in key -> SenderBrandSpec(
+                shortBadge = "RM",
+                brandColor = Color(0xFFE53935)
             )
-            "clearpay" in key -> SenderBrandStyle(
-                monogram = "CP",
-                accentColor = Color(0xFF7BE8C7),
-                badgeBgColor = Color(0xFF102E28),
-                hasRecognizedBrand = true
+            "clearpay" in key -> SenderBrandSpec(
+                shortBadge = "CP",
+                brandColor = Color(0xFFB2FCE4)
             )
-            "vistaprint" in key -> SenderBrandStyle(
-                monogram = "VP",
-                accentColor = Color(0xFF43C6AC),
-                badgeBgColor = Color(0xFF0E2B26),
-                hasRecognizedBrand = true
+            "vistaprint" in key -> SenderBrandSpec(
+                shortBadge = "VP",
+                brandColor = Color(0xFF00A69C)
             )
-            "github" in key -> SenderBrandStyle(
-                monogram = "GH",
-                accentColor = Color(0xFFD0D7DE),
-                badgeBgColor = Color(0xFF1C2128),
-                hasRecognizedBrand = true
+            "steampowered" in key || "steam" in key -> SenderBrandSpec(
+                shortBadge = "ST",
+                brandColor = Color(0xFF66C0F4)
             )
-            "steam" in key || "steampowered" in key -> SenderBrandStyle(
-                monogram = "S",
-                accentColor = Color(0xFF66C0F4),
-                badgeBgColor = Color(0xFF12263A),
-                hasRecognizedBrand = true
+            "amazon" in key -> SenderBrandSpec(
+                shortBadge = "AZ",
+                brandColor = Color(0xFFFF9900)
             )
-            "amazon" in key -> SenderBrandStyle(
-                monogram = "A",
-                accentColor = Color(0xFFFF9900),
-                badgeBgColor = Color(0xFF33220B),
-                hasRecognizedBrand = true
+            "github" in key -> SenderBrandSpec(
+                shortBadge = "GH",
+                brandColor = Color(0xFFC9D1D9)
             )
-            "google" in key || "gmail" in key -> SenderBrandStyle(
-                monogram = "G",
-                accentColor = Color(0xFF6EA8FE),
-                badgeBgColor = Color(0xFF122238),
-                hasRecognizedBrand = true
+            "google" in key -> SenderBrandSpec(
+                shortBadge = "G",
+                brandColor = Color(0xFF4285F4)
             )
-            "woolacotts" in key -> SenderBrandStyle(
-                monogram = "HW",
-                accentColor = Color(0xFF74B9FF),
-                badgeBgColor = Color(0xFF122336),
-                hasRecognizedBrand = true
+            "outlook" in key || "microsoft" in key -> SenderBrandSpec(
+                shortBadge = "OL",
+                brandColor = Color(0xFF0078D4)
             )
-            else -> SenderBrandStyle(
-                monogram = monogram,
-                accentColor = fallbackAccent,
-                badgeBgColor = fallbackAccent.copy(alpha = 0.16f),
-                hasRecognizedBrand = false
-            )
+            else -> {
+                val palette = listOf(
+                    Color(0xFF4FD1FF),
+                    Color(0xFFE5B869),
+                    Color(0xFF7CF5B8),
+                    Color(0xFFB794F6),
+                    Color(0xFFFF7B9C)
+                )
+                val idx = key.hashCode().absoluteValue % palette.size
+                val initials = senderName
+                    .trim()
+                    .split(" ")
+                    .filter { it.isNotBlank() }
+                    .take(2)
+                    .map { it.first().uppercaseChar() }
+                    .joinToString("")
+                    .ifBlank { "?" }
+
+                SenderBrandSpec(
+                    shortBadge = initials,
+                    brandColor = palette[idx]
+                )
+            }
         }
     }
 }
