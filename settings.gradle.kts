@@ -12,5 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "NuvioMail"
+
+rootProject.name = "GlassMail"
 include(":app")
