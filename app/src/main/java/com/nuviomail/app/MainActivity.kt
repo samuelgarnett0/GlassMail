@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -45,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -169,10 +167,7 @@ fun NuvioMailApp(vm: MailViewModel = viewModel()) {
                                     vm.openCompose(
                                         to = msg.senderEmail,
                                         subject = if (msg.subject.startsWith("Re:", true)) msg.subject else "Re: ${msg.subject}",
-                                        body = "
-
---- On ${msg.dateFormatted}, ${msg.senderName} wrote: ---
-${msg.bodyText}"
+                                        body = "\n\n--- On ${msg.dateFormatted}, ${msg.senderName} wrote: ---\n${msg.bodyText}"
                                     )
                                 },
                                 onDelete = {

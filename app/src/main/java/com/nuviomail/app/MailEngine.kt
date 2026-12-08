@@ -115,10 +115,10 @@ class MailEngine {
                 val senderEmail = fromAddr?.address ?: ""
                 val sentDate = msg.sentDate ?: msg.receivedDate ?: Date()
                 val (plain, html) = extractContent(msg)
-                val cleanSnippet = plain.replace(Regex("\s+"), " ").trim().take(180)
+                val cleanSnippet = plain.replace(Regex("\\s+"), " ").trim().take(180)
                     .ifEmpty { "No preview available" }
                 val cleanSubject = (msg.subject ?: "(No Subject)")
-                    .replace(Regex("\s+"), " ")
+                    .replace(Regex("\\s+"), " ")
                     .trim()
                     .ifEmpty { "(No Subject)" }
 
