@@ -149,6 +149,8 @@ data class LiquidGlassConfig(
         MailFolder.ARCHIVE
     ),
     val reflectLogoColorGlow: Boolean = true,
+    val ambientHeaderGlow: Boolean = true,
+    val pullUpSubcategoriesEnabled: Boolean = true,
     val searchPlacement: SearchPlacement = SearchPlacement.TOP,
     val enabledFilterChips: List<FilterChipType> = FilterChipType.entries.toList(),
     val categoryRules: List<CategoryRedirectRule> = emptyList(),

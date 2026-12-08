@@ -15,6 +15,9 @@ class StorageRepository(private val context: Context) {
     private val logoDir = File(context.filesDir, "brand_logos").apply { mkdirs() }
     private val logoIndexFile = File(logoDir, "logo_index.json")
 
+    @Volatile
+    private var cachedLogoIndex: JSONObject? = null
+
     // --- Accounts ---
 
     fun saveAccounts(accounts: List<MailAccount>) {
@@ -78,6 +81,8 @@ class StorageRepository(private val context: Context) {
             put("pillLabelMode", config.pillLabelMode.name)
             put("enabledPillFolders", JSONArray(config.enabledPillFolders.map { it.name }))
             put("reflectLogoColorGlow", config.reflectLogoColorGlow)
+            put("ambientHeaderGlow", config.ambientHeaderGlow)
+            put("pullUpSubcategoriesEnabled", config.pullUpSubcategoriesEnabled)
             put("searchPlacement", config.searchPlacement.name)
             put("enabledFilterChips", JSONArray(config.enabledFilterChips.map { it.name }))
             put("notificationsEnabled", config.notificationsEnabled)
@@ -152,6 +157,8 @@ class StorageRepository(private val context: Context) {
                 }.getOrDefault(PillLabelMode.ACTIVE_ONLY),
                 enabledPillFolders = folders,
                 reflectLogoColorGlow = obj.optBoolean("reflectLogoColorGlow", true),
+                ambientHeaderGlow = obj.optBoolean("ambientHeaderGlow", true),
+                pullUpSubcategoriesEnabled = obj.optBoolean("pullUpSubcategoriesEnabled", true),
                 searchPlacement = runCatching {
                     SearchPlacement.valueOf(obj.optString("searchPlacement", SearchPlacement.TOP.name))
                 }.getOrDefault(SearchPlacement.TOP),
@@ -324,6 +331,7 @@ class StorageRepository(private val context: Context) {
 
     // --- Brand Logo Transparent PNG & Vibrant Color Cache ---
 
+    @Synchronized
     fun saveProcessedBrandLogo(domain: String, transparentBitmap: Bitmap, vibrantColorHex: String): CachedBrandLogo {
         val cleanDomain = domain.lowercase().trim()
         val safeName = cleanDomain.replace(Regex("[^a-z0-9.-]"), "_") + ".png"
@@ -345,10 +353,12 @@ class StorageRepository(private val context: Context) {
             put("vibrantColorHex", entry.vibrantColorHex)
             put("updatedAtMillis", entry.updatedAtMillis)
         })
+        cachedLogoIndex = indexObj
         logoIndexFile.writeText(indexObj.toString())
         return entry
     }
 
+    @Synchronized
     fun getCachedBrandLogo(domain: String): CachedBrandLogo? {
         val cleanDomain = domain.lowercase().trim()
         val indexObj = loadLogoIndexJson()
@@ -372,8 +382,14 @@ class StorageRepository(private val context: Context) {
     }
 
     private fun loadLogoIndexJson(): JSONObject {
-        if (!logoIndexFile.exists()) return JSONObject()
-        return runCatching { JSONObject(logoIndexFile.readText()) }.getOrDefault(JSONObject())
+        cachedLogoIndex?.let { return it }
+        val loaded = if (!logoIndexFile.exists()) {
+            JSONObject()
+        } else {
+            runCatching { JSONObject(logoIndexFile.readText()) }.getOrDefault(JSONObject())
+        }
+        cachedLogoIndex = loaded
+        return loaded
     }
 
     // --- Not Spam Override Allowlist ---
@@ -381,9 +397,9 @@ class StorageRepository(private val context: Context) {
     fun addNotSpamSender(senderEmail: String) {
         val set = getNotSpamSenders().toMutableSet()
         set.add(senderEmail.lowercase().trim())
-        prefs.edit().putStringSet("not_spam_senders", set).apply()
+        prefs.edit().putStringSet("not_spam_senders", set).commit()
     }
 
     fun getNotSpamSenders(): Set<String> =
-        prefs.getStringSet("not_spam_senders", emptySet()) ?: emptySet()
+        prefs.getStringSet("not_spam_senders", emptySet())?.toSet() ?: emptySet()
 }
