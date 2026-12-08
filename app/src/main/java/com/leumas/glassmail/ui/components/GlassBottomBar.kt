@@ -91,7 +91,6 @@ fun GlassBottomBar(
         Box(
             modifier = Modifier
                 .weight(1f)
-                // Horizontal scrub/swipe across the pill switches tabs smoothly
                 .pointerInput(currentIdx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -118,7 +117,6 @@ fun GlassBottomBar(
                         }
                     )
                 }
-                // Vertical drag upward opens Categories / Subcategories sheet
                 .pointerInput(Unit) {
                     var totalDragY = 0f
                     detectVerticalDragGestures(

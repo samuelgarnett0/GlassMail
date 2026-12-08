@@ -9,11 +9,6 @@ data class SenderBrandStyle(
     val hasRecognizedBrand: Boolean
 )
 
-/**
- * Maps known senders to their authentic brand accent colours and badges.
- * Royal Mail uses Royal Mail red (#E31837), Clearpay uses mint (#B2FCE4),
- * Steam uses deep navy/ice (#66C0F4), etc. Unrecognized senders use the user's chosen accent.
- */
 object SenderBrandResolver {
 
     fun resolve(senderName: String, senderEmail: String, fallbackAccent: Color): SenderBrandStyle {

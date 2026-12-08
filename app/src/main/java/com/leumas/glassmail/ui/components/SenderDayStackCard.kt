@@ -3,8 +3,9 @@ package com.leumas.glassmail.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,12 +65,14 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SenderDayStackCard(
     stack: SenderDayCardStack,
     customization: GlassCustomization,
     accentColor: Color,
-    onOpenEmail: (EmailMessage) -> Unit,
+    onOpenFullEmail: (EmailMessage) -> Unit,
+    onLongPressSummary: (EmailMessage) -> Unit,
     onSecondaryAction: (EmailMessage) -> Unit,
     onDiscardToBin: (EmailMessage, Offset) -> Unit,
     modifier: Modifier = Modifier
@@ -82,7 +85,7 @@ fun SenderDayStackCard(
     val activeEmail = stack.emails[safeIndex]
 
     val remainingInStack = stack.emails.size - safeIndex
-    val isAtBottomOfStack = remainingInStack <= 1
+    val isAtBottomOfStack = remainingInStack == 1
 
     val brand = remember(activeEmail.senderName, activeEmail.senderEmail, accentColor) {
         SenderBrandResolver.resolve(activeEmail.senderName, activeEmail.senderEmail, accentColor)
@@ -106,7 +109,6 @@ fun SenderDayStackCard(
             .padding(bottom = if (remainingInStack > 1) 12.dp else 2.dp),
         contentAlignment = Alignment.TopCenter
     ) {
-        // Peeking stack cards ONLY when multiple emails share same day + same sender
         val peekCount = (remainingInStack - 1).coerceIn(0, 2)
         for (depth in peekCount downTo 1) {
             val peekEmail = stack.emails[(safeIndex + depth).coerceAtMost(stack.emails.lastIndex)]
@@ -136,7 +138,6 @@ fun SenderDayStackCard(
             }
         }
 
-        // Swipe Backdrop when at bottom of stack
         if (isAtBottomOfStack && abs(dragOffsetX.value) > 18f) {
             val isHardBinPull = abs(dragOffsetX.value) >= 240f
             val bgTint = if (isHardBinPull) {
@@ -178,7 +179,6 @@ fun SenderDayStackCard(
             }
         }
 
-        // Top Card
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,15 +189,15 @@ fun SenderDayStackCard(
                 .graphicsLayer {
                     rotationZ = (dragOffsetX.value / 45f).coerceIn(-6f, 6f)
                 }
-                .pointerInput(safeIndex, isAtBottomOfStack) {
+                .pointerInput(safeIndex, remainingInStack) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             val dx = dragOffsetX.value
                             scope.launch {
-                                if (!isAtBottomOfStack) {
-                                    if (abs(dx) > 70f) {
+                                if (remainingInStack > 1) {
+                                    if (abs(dx) > 65f) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        currentIndex = (safeIndex + 1) % stack.emails.size
+                                        currentIndex = (safeIndex + 1).coerceAtMost(stack.emails.lastIndex)
                                     }
                                     dragOffsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
                                 } else {
@@ -227,12 +227,17 @@ fun SenderDayStackCard(
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
                             scope.launch {
-                                val next = dragOffsetX.value + dragAmount
+                                val rawNext = dragOffsetX.value + dragAmount
+                                val next = if (remainingInStack > 1) {
+                                    rawNext.coerceIn(-145f, 145f)
+                                } else {
+                                    rawNext
+                                }
                                 dragOffsetX.snapTo(next)
                                 val stage = when {
-                                    isAtBottomOfStack && abs(next) >= 240f -> 2
-                                    isAtBottomOfStack && abs(next) >= 105f -> 1
-                                    !isAtBottomOfStack && abs(next) >= 70f -> 1
+                                    remainingInStack == 1 && abs(next) >= 240f -> 2
+                                    remainingInStack == 1 && abs(next) >= 105f -> 1
+                                    remainingInStack > 1 && abs(next) >= 65f -> 1
                                     else -> 0
                                 }
                                 if (stage != lastHapticStage && stage > 0) {
@@ -252,7 +257,13 @@ fun SenderDayStackCard(
                     isHighlighted = activeEmail.isUnread,
                     accentColor = brand.accentColor
                 )
-                .clickable { onOpenEmail(activeEmail) }
+                .combinedClickable(
+                    onClick = { onOpenFullEmail(activeEmail) },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPressSummary(activeEmail)
+                    }
+                )
                 .padding(15.dp)
         ) {
             Column {
@@ -260,7 +271,6 @@ fun SenderDayStackCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Sender Brand Badge using sender's accent colour
                     Box(
                         modifier = Modifier
                             .size(38.dp)

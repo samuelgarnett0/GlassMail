@@ -14,10 +14,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/**
- * Clean optical refracting glass (Nuvio / MeeTube aesthetic).
- * Uses specular white + accent edge catch-lights — never rainbow gradients.
- */
 @Composable
 fun Modifier.opticalGlass(
     shape: Shape = RoundedCornerShape(20.dp),

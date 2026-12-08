@@ -15,14 +15,18 @@ object SampleMailRepository {
         val twoDaysAgo = today.minusDays(2)
 
         return listOf(
-            // Today: Royal Mail has 2 messages today -> stacks ONLY Royal Mail's 2 messages together
             EmailMessage(
                 id = "t1",
                 senderName = "Royal Mail",
                 senderEmail = "tracking@royalmail.com",
                 subject = "Tracked 24 delivery window confirmed",
                 preview = "Your parcel is out for delivery between 11:30 and 14:30.",
-                body = "Your Royal Mail Tracked 24 parcel is out for delivery today.",
+                body = "Your Royal Mail Tracked 24 parcel is out for delivery today between 11:30 and 14:30.
+
+Tracking reference: RM847291044GB
+Delivery option: Leave in designated safe place if out.
+
+You can update safe-place instructions in the Royal Mail app prior to arrival.",
                 timestamp = LocalDateTime.of(today, LocalTime.of(11, 15)),
                 isUnread = true,
                 isStarred = true,
@@ -34,20 +38,25 @@ object SampleMailRepository {
                 senderEmail = "tracking@royalmail.com",
                 subject = "Parcel locker drop-off update",
                 preview = "Delivery preference saved for your upcoming dispatch.",
-                body = "We have saved your delivery preference for your Royal Mail shipment.",
+                body = "We have saved your delivery preference for your upcoming Royal Mail shipment.
+
+Reference: RM847291044GB
+Status: Ready for local delivery office dispatch.",
                 timestamp = LocalDateTime.of(today, LocalTime.of(9, 45)),
                 isUnread = false,
                 isStarred = false,
                 category = MailCategory.UPDATES
             ),
-            // Today: Distinct senders get their own separate cards
             EmailMessage(
                 id = "t3",
                 senderName = "VistaPrint",
                 senderEmail = "offers@e.vistaprint.co.uk",
                 subject = "Treat yourself to up to 50% off top picks",
                 preview = "Custom flyers, business cards & promotional prints ready for order.",
-                body = "Treat yourself to up to 50% off top picks across custom flyers and print runs.",
+                body = "Treat yourself to up to 50% off top picks across custom flyers, A5 promotional cards, and business stationery.
+
+Code: TOPPICKS50
+Offer valid until midnight Sunday.",
                 timestamp = LocalDateTime.of(today, LocalTime.of(10, 6)),
                 isUnread = true,
                 isStarred = false,
@@ -59,7 +68,9 @@ object SampleMailRepository {
                 senderEmail = "hello@clearpay.co.uk",
                 subject = "Samuel £15 off, all yours.",
                 preview = "Use your £15 reward on your next eligible checkout.",
-                body = "Your £15 reward is active in your account.",
+                body = "Your £15 reward is active in your Clearpay account.
+
+Apply automatically at checkout on eligible orders over £60.",
                 timestamp = LocalDateTime.of(today, LocalTime.of(9, 38)),
                 isUnread = true,
                 isStarred = true,
@@ -71,7 +82,9 @@ object SampleMailRepository {
                 senderEmail = "notifications@github.com",
                 subject = "[samuelgarnett0/GlassMail] Build GlassMail Debug APK",
                 preview = "Workflow run completed on branch main.",
-                body = "GitHub Actions workflow finished running on repository GlassMail.",
+                body = "GitHub Actions workflow finished running on repository samuelgarnett0/GlassMail (branch: main).
+
+Check the Actions tab to inspect logs or download build artifacts.",
                 timestamp = LocalDateTime.of(today, LocalTime.of(8, 59)),
                 isUnread = true,
                 isStarred = false,
@@ -84,7 +97,9 @@ object SampleMailRepository {
                 senderEmail = "noreply@steampowered.com",
                 subject = "Wishlist discount alert",
                 preview = "Items on your Steam wishlist are currently discounted.",
-                body = "One or more games on your wishlist have an active discount.",
+                body = "One or more games on your Steam wishlist have an active discount this week.
+
+Sign in to your Steam client or Deck to view current store pricing.",
                 timestamp = LocalDateTime.of(today, LocalTime.of(8, 20)),
                 isUnread = true,
                 isStarred = false,
@@ -96,21 +111,21 @@ object SampleMailRepository {
                 senderEmail = "order-update@amazon.co.uk",
                 subject = "Dispatch confirmation for your order",
                 preview = "Your package has left the fulfilment centre.",
-                body = "Your order has been dispatched and is on its way.",
+                body = "Your Amazon.co.uk order has been dispatched and is on its way.
+
+Estimated arrival: Tomorrow by 9:00 PM.",
                 timestamp = LocalDateTime.of(today, LocalTime.of(7, 50)),
                 isUnread = false,
                 isStarred = false,
                 category = MailCategory.UPDATES
             ),
-
-            // Yesterday
             EmailMessage(
                 id = "y1",
                 senderName = "Clearpay",
                 senderEmail = "hello@clearpay.co.uk",
                 subject = "Payment schedule summary",
                 preview = "Upcoming instalment dates and account overview.",
-                body = "Here is your instalment summary for yesterday.",
+                body = "Here is your instalment summary and upcoming payment schedule.",
                 timestamp = LocalDateTime.of(yesterday, LocalTime.of(16, 10)),
                 isUnread = false,
                 isStarred = false,
@@ -128,8 +143,6 @@ object SampleMailRepository {
                 isStarred = false,
                 category = MailCategory.SOCIAL
             ),
-
-            // Two days ago
             EmailMessage(
                 id = "d1",
                 senderName = "Google",
@@ -142,8 +155,6 @@ object SampleMailRepository {
                 isStarred = false,
                 category = MailCategory.UPDATES
             ),
-
-            // Drafts / Sent
             EmailMessage(
                 id = "s1",
                 senderName = "Sent: Domain & Hosting",
@@ -156,8 +167,6 @@ object SampleMailRepository {
                 isStarred = false,
                 destination = MailDestination.DRAFTS_SENT
             ),
-
-            // Spam
             EmailMessage(
                 id = "sp1",
                 senderName = "Unverified Promo",

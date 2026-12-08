@@ -95,9 +95,6 @@ data class EmailMessage(
     val dateGroup: LocalDate get() = timestamp.toLocalDate()
 }
 
-/**
- * Stacked ONLY when multiple emails share BOTH the same day AND the same sender!
- */
 data class SenderDayCardStack(
     val date: LocalDate,
     val senderKey: String,

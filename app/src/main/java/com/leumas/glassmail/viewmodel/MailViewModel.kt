@@ -27,7 +27,7 @@ data class CrumpleBinAnimationState(
 
 class MailViewModel : ViewModel() {
 
-    var accounts by mutableStateOf(
+    var accounts: List<MailAccount> by mutableStateOf(
         listOf(
             MailAccount(
                 id = "acc_google_1",
@@ -39,54 +39,57 @@ class MailViewModel : ViewModel() {
     )
         private set
 
-    var activeAccountId by mutableStateOf("acc_google_1")
+    var activeAccountId: String by mutableStateOf("acc_google_1")
         private set
 
     val activeAccount: MailAccount
-        get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.first()
+        get() = accounts.firstOrNull { acc -> acc.id == activeAccountId } ?: accounts.first()
 
-    var emails by mutableStateOf(SampleMailRepository.initialEmails())
+    var emails: List<EmailMessage> by mutableStateOf(SampleMailRepository.initialEmails())
         private set
 
-    var currentDestination by mutableStateOf(MailDestination.INBOX)
+    var currentDestination: MailDestination by mutableStateOf(MailDestination.INBOX)
         private set
 
-    var selectedCategory by mutableStateOf(MailCategory.ALL)
+    var selectedCategory: MailCategory by mutableStateOf(MailCategory.ALL)
         private set
 
-    var activeFilter by mutableStateOf<QuickFilter?>(null)
+    var activeFilter: QuickFilter? by mutableStateOf(null)
         private set
 
-    var searchQuery by mutableStateOf("")
+    var searchQuery: String by mutableStateOf("")
         private set
 
-    var filtersManuallyVisible by mutableStateOf(false)
+    var filtersManuallyVisible: Boolean by mutableStateOf(false)
         private set
 
-    var showProfileSheet by mutableStateOf(false)
+    var showProfileSheet: Boolean by mutableStateOf(false)
         private set
 
-    var showSettingsSheet by mutableStateOf(false)
+    var showSettingsSheet: Boolean by mutableStateOf(false)
         private set
 
-    var showCategorySheet by mutableStateOf(false)
+    var showCategorySheet: Boolean by mutableStateOf(false)
         private set
 
-    var showComposeSheet by mutableStateOf(false)
+    var showComposeSheet: Boolean by mutableStateOf(false)
         private set
 
-    var selectedEmailForReading by mutableStateOf<EmailMessage?>(null)
+    var selectedEmailForFullView: EmailMessage? by mutableStateOf(null)
         private set
 
-    var customization by mutableStateOf(GlassCustomization())
+    var selectedEmailForQuickSummary: EmailMessage? by mutableStateOf(null)
         private set
 
-    var binIconCenterInRoot by mutableStateOf(Offset(800f, 2100f))
-
-    var binLidBounceTrigger by mutableIntStateOf(0)
+    var customization: GlassCustomization by mutableStateOf(GlassCustomization())
         private set
 
-    var activeCrumpleAnimation by mutableStateOf<CrumpleBinAnimationState?>(null)
+    var binIconCenterInRoot: Offset by mutableStateOf(Offset(800f, 2100f))
+
+    var binLidBounceTrigger: Int by mutableIntStateOf(0)
+        private set
+
+    var activeCrumpleAnimation: CrumpleBinAnimationState? by mutableStateOf(null)
         private set
 
     fun openProfileSheet() {
@@ -124,8 +127,8 @@ class MailViewModel : ViewModel() {
     }
 
     fun signOutAccount(accountId: String) {
-        accounts = accounts.map {
-            if (it.id == accountId) it.copy(isSignedIn = false) else it
+        accounts = accounts.map { acc: MailAccount ->
+            if (acc.id == accountId) acc.copy(isSignedIn = false) else acc
         }
     }
 
@@ -166,15 +169,30 @@ class MailViewModel : ViewModel() {
         showComposeSheet = false
     }
 
-    fun openEmail(email: EmailMessage) {
-        emails = emails.map {
-            if (it.id == email.id) it.copy(isUnread = false) else it
+    fun openEmailFullView(email: EmailMessage) {
+        emails = emails.map { msg: EmailMessage ->
+            if (msg.id == email.id) msg.copy(isUnread = false) else msg
         }
-        selectedEmailForReading = email.copy(isUnread = false)
+        selectedEmailForQuickSummary = null
+        selectedEmailForFullView = email.copy(isUnread = false)
     }
 
-    fun closeEmailReader() {
-        selectedEmailForReading = null
+    fun closeEmailFullView() {
+        selectedEmailForFullView = null
+    }
+
+    fun openEmailQuickSummary(email: EmailMessage) {
+        selectedEmailForQuickSummary = email
+    }
+
+    fun closeEmailQuickSummary() {
+        selectedEmailForQuickSummary = null
+    }
+
+    fun toggleStar(email: EmailMessage) {
+        emails = emails.map { msg: EmailMessage ->
+            if (msg.id == email.id) msg.copy(isStarred = !msg.isStarred) else msg
+        }
     }
 
     fun updateCustomization(updated: GlassCustomization) {
@@ -185,13 +203,8 @@ class MailViewModel : ViewModel() {
         return QuickCatchUpEngine.pickImportantEmails(emails)
     }
 
-    /**
-     * Groups emails by BOTH calendar day AND sender (senderEmail/senderName).
-     * Multiple emails from the SAME sender on the SAME day form a stack;
-     * different senders on the same day stay separate cards.
-     */
     fun filteredSenderDayStacks(): List<SenderDayCardStack> {
-        val visible = emails.filter { email ->
+        val visible = emails.filter { email: EmailMessage ->
             val matchesDest = email.destination == currentDestination
             val matchesCat = currentDestination != MailDestination.INBOX ||
                 selectedCategory == MailCategory.ALL ||
@@ -211,43 +224,43 @@ class MailViewModel : ViewModel() {
         }
 
         return visible
-            .groupBy { msg ->
+            .groupBy { msg: EmailMessage ->
                 val normSender = msg.senderEmail.lowercase().ifBlank { msg.senderName.lowercase() }
                 "${msg.dateGroup}|$normSender"
             }
             .values
-            .map { group ->
-                val sorted = group.sortedByDescending { it.timestamp }
+            .map { group: List<EmailMessage> ->
+                val sorted = group.sortedByDescending { m: EmailMessage -> m.timestamp }
                 SenderDayCardStack(
                     date = sorted.first().dateGroup,
                     senderKey = "${sorted.first().dateGroup}|${sorted.first().senderEmail.lowercase()}",
                     emails = sorted
                 )
             }
-            .sortedByDescending { it.emails.first().timestamp }
+            .sortedByDescending { stack: SenderDayCardStack -> stack.emails.first().timestamp }
     }
 
     fun triggerSecondaryAction(email: EmailMessage) {
         when (customization.swipeSecondaryAction) {
             SwipeSecondaryAction.ARCHIVE -> {
-                emails = emails.filterNot { it.id == email.id }
+                emails = emails.filterNot { msg: EmailMessage -> msg.id == email.id }
             }
             SwipeSecondaryAction.TOGGLE_READ -> {
-                emails = emails.map {
-                    if (it.id == email.id) it.copy(isUnread = !it.isUnread) else it
+                emails = emails.map { msg: EmailMessage ->
+                    if (msg.id == email.id) msg.copy(isUnread = !msg.isUnread) else msg
                 }
             }
             SwipeSecondaryAction.STAR -> {
-                emails = emails.map {
-                    if (it.id == email.id) it.copy(isStarred = !it.isStarred) else it
+                emails = emails.map { msg: EmailMessage ->
+                    if (msg.id == email.id) msg.copy(isStarred = !msg.isStarred) else msg
                 }
             }
         }
     }
 
     fun startCrumpleToBin(email: EmailMessage, cardCenterInRoot: Offset) {
-        emails = emails.map {
-            if (it.id == email.id) it.copy(destination = MailDestination.BIN) else it
+        emails = emails.map { msg: EmailMessage ->
+            if (msg.id == email.id) msg.copy(destination = MailDestination.BIN) else msg
         }
         activeCrumpleAnimation = CrumpleBinAnimationState(
             email = email,
