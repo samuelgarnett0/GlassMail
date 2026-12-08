@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -74,12 +75,13 @@ import com.leumas.glassmail.ui.components.CrumpleToBinOverlay
 import com.leumas.glassmail.ui.components.GlassBottomBar
 import com.leumas.glassmail.ui.components.SenderDayStackCard
 import com.leumas.glassmail.ui.components.opticalGlass
-import com.leumas.glassmail.ui.theme.GlassDarkBgBottom
-import com.leumas.glassmail.ui.theme.GlassDarkBgTop
 import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.ui.theme.TextSecondary
-import com.leumas.glassmail.ui.theme.TextTertiary
 import com.leumas.glassmail.viewmodel.MailViewModel
+
+private val GlassDarkBgTop = Color(0xFF071019)
+private val GlassDarkBgBottom = Color(0xFF03070C)
+private val TextTertiary = Color(0xFF7B8FA3)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,7 +115,6 @@ fun GlassMailApp(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Floating Liquid Glass Top Search + Filter + Account Pill
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -136,7 +137,7 @@ fun GlassMailApp(
                         )
                         TextField(
                             value = vm.searchQuery,
-                            onValueChange = { vm.updateSearch(it) },
+                            onValueChange = { text: String -> vm.updateSearch(text) },
                             placeholder = {
                                 Text(
                                     text = "Search in ${vm.currentDestination.label}",
@@ -196,7 +197,6 @@ fun GlassMailApp(
                         }
                     }
 
-                    // Expandable Quick Filters Row
                     if (showFiltersRow) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -208,6 +208,229 @@ fun GlassMailApp(
                                     selected = selected,
                                     onClick = { vm.toggleFilter(filter) },
                                     label = {
+                                        Text(
+                                            text = filter.label,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+                GlassBottomBar(
+                    currentDestination = vm.currentDestination,
+                    selectedCategory = vm.selectedCategory,
+                    customization = vm.customization,
+                    accentColor = accentColor,
+                    binLidBounceTrigger = vm.binLidBounceTrigger,
+                    onSelectDestination = { dest: MailDestination -> vm.selectDestination(dest) },
+                    onSelectCategory = { cat -> vm.selectCategory(cat) },
+                    onBinPositioned = { center: Offset -> vm.binIconCenterInRoot = center },
+                    onComposeClick = { vm.openCompose() }
+                )
+            }
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (vm.currentDestination == MailDestination.INBOX &&
+                    vm.searchQuery.isBlank() &&
+                    vm.activeFilter == null &&
+                    catchUpEmails.isNotEmpty()
+                ) {
+                    item(key = "quick_catch_up") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .opticalGlass(
+                                    shape = RoundedCornerShape(vm.customization.cornerRadiusDp.dp),
+                                    baseColor = Color(0xFF0E1B27),
+                                    glassOpacity = vm.customization.glassOpacity,
+                                    refractionEnabled = vm.customization.refractionEnabled,
+                                    glowIntensity = vm.customization.glowIntensity,
+                                    accentColor = accentColor
+                                )
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "QUICK CATCH-UP",
+                                    color = accentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(catchUpEmails, key = { msg: EmailMessage -> msg.id }) { email ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(210.dp)
+                                            .opticalGlass(
+                                                shape = RoundedCornerShape(18.dp),
+                                                baseColor = Color(0xFF142434),
+                                                glassOpacity = 0.88f,
+                                                refractionEnabled = vm.customization.refractionEnabled,
+                                                glowIntensity = vm.customization.glowIntensity,
+                                                accentColor = accentColor
+                                            )
+                                            .clickable { vm.openEmailFullView(email) }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = email.senderName,
+                                            color = accentColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = email.subject,
+                                            color = TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = email.preview,
+                                            color = TextSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (stacks.isEmpty()) {
+                    item(key = "empty_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Nothing in ${vm.currentDestination.label}",
+                                color = TextSecondary,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                } else {
+                    items(stacks, key = { stack -> stack.senderKey }) { stack ->
+                        SenderDayStackCard(
+                            stack = stack,
+                            customization = vm.customization,
+                            accentColor = accentColor,
+                            onOpenFullEmail = { msg: EmailMessage -> vm.openEmailFullView(msg) },
+                            onLongPressSummary = { msg: EmailMessage -> vm.openEmailQuickSummary(msg) },
+                            onToggleStar = { msg: EmailMessage -> vm.toggleStar(msg) },
+                            onSecondaryAction = { msg: EmailMessage -> vm.triggerSecondaryAction(msg) },
+                            onDiscardToBin = { msg: EmailMessage, center: Offset ->
+                                vm.startCrumpleToBin(msg, center)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        vm.activeCrumpleAnimation?.let { anim ->
+            CrumpleToBinOverlay(
+                animationState = anim,
+                accentColor = accentColor,
+                onFinished = { vm.onCrumpleArrivedAtBin() }
+            )
+        }
+
+        vm.selectedEmailForFullView?.let { email ->
+            FullEmailViewSheet(
+                email = email,
+                accentColor = accentColor,
+                onToggleStar = { vm.toggleStar(email) },
+                onDismiss = { vm.closeEmailFullView() }
+            )
+        }
+
+        vm.selectedEmailForQuickSummary?.let { email ->
+            QuickSummarySheet(
+                email = email,
+                accentColor = accentColor,
+                onOpenFull = { vm.openEmailFullView(email) },
+                onDismiss = { vm.closeEmailQuickSummary() }
+            )
+        }
+
+        if (vm.showProfileSheet) {
+            AccountSignInSheet(
+                vm = vm,
+                accentColor = accentColor,
+                onDismiss = { vm.closeProfileSheet() }
+            )
+        }
+
+        if (vm.showSettingsSheet) {
+            GlassSettingsSheet(
+                vm = vm,
+                accentColor = accentColor,
+                onDismiss = { vm.closeSettingsSheet() }
+            )
+        }
+
+        if (vm.showComposeSheet) {
+            ComposeEmailSheet(
+                accentColor = accentColor,
+                onSend = { to: String, subject: String, body: String ->
+                    vm.sendNewEmail(to, subject, body)
+                },
+                onDismiss = { vm.closeCompose() }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FullEmailViewSheet(
+    email: EmailMessage,
+    accentColor: Color,
+    onToggleStar: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpan             label = {
                                         Text(
                                             text = filter.label,
                                             fontSize = 12.sp
