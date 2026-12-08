@@ -62,7 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.content.ContextWrapper
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,16 +95,29 @@ fun NuvioMailApp(vm: MailViewModel = viewModel()) {
     val effectiveAccentHex = state.effectiveAccentHex
     val accent = Color(effectiveAccentHex)
     val bgColor = if (config.amoledBlack) NuvioTokens.BgAmoled else NuvioTokens.BgDeep
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val lifecycleOwner = remember(context) {
+        var ctx = context
+        while (ctx is ContextWrapper) {
+            if (ctx is LifecycleOwner) break
+            ctx = ctx.baseContext
+        }
+        ctx as? LifecycleOwner
+    }
 
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                vm.onAppResumed()
+        val owner = lifecycleOwner
+        if (owner == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    vm.onAppResumed()
+                }
             }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     BackHandler(
