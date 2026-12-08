@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +60,6 @@ import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
 import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.ui.theme.TextSecondary
-import kotlinx.coroutines.launch
 
 @Composable
 fun GlassBottomBar(
@@ -76,7 +74,6 @@ fun GlassBottomBar(
     onComposeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val destinations = MailDestination.entries
     val categories = MailCategory.entries
@@ -107,7 +104,6 @@ fun GlassBottomBar(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.Start
     ) {
-        // Vertical subcategory pill anchored above Inbox when holding Inbox and pulling up
         AnimatedVisibility(
             visible = inboxPullUpActive,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -378,39 +374,21 @@ fun GlassBottomBar(
                                                 scaleX = 1f + b * 0.35f
                                                 scaleY = 1f + b * 0.35f
                                                 rotationZ = b * -18f
-              Modifier
-                                    }
-                                )
-                                .clickable { onSelectDestination(dest) }
-                                .padding(
-                                    horizontal = if (isSelected) 16.dp else 13.dp,
-                                    vertical = 8.dp
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = shortLabel,
-                                    tint = if (isSelected) Color.White else TextSecondary,
-                                    modifier = Modifier
-                                        .size(21.dp)
-                                        .graphicsLayer {
-                                            if (isBin) {
-                                                val b = binLidBounce.value
-                                                scaleX = 1f + b * 0.35f
-                                                scaleY = 1f + b * 0.35f
-                                                rotationZ = b * -18f
                                             }
                                         }
                                 )
-                                if (isSelected) {
+                                if (isHighlighted) {
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = shortLabel,
+                                        text = if (isInbox && selectedCategory != MailCategory.ALL) {
+                                            selectedCategory.label.take(7)
+                                        } else {
+                                            shortLabel
+                                        },
                                         color = accentColor,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -418,26 +396,26 @@ fun GlassBottomBar(
                     }
                 }
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .shadow(
-                    elevation = (10 * customization.glowIntensity).dp,
-                    shape = CircleShape,
-                    spotColor = accentColor.copy(alpha = 0.5f)
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .shadow(
+                        elevation = (10 * customization.glowIntensity).dp,
+                        shape = CircleShape,
+                        spotColor = accentColor.copy(alpha = 0.5f)
+                    )
+                    .background(accentColor, CircleShape)
+                    .clickable { onComposeClick() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Compose email",
+                    tint = Color(0xFF04131D),
+                    modifier = Modifier.size(24.dp)
                 )
-                .background(accentColor, CircleShape)
-                .clickable { onComposeClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Edit,
-                contentDescription = "Compose email",
-                tint = Color(0xFF04131D),
-                modifier = Modifier.size(24.dp)
-            )
+            }
         }
     }
 }

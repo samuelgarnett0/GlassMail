@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp") version "2.0.21-1.0.25"
 }
 
 android {
@@ -10,7 +11,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDirs("src/main/java", "src/main")
+            java.srcDirs("src/main/java")
             res.srcDirs("src/main/res", "src/res")
         }
     }
@@ -19,8 +20,8 @@ android {
         applicationId = "com.leumas.glassmail"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1-alpha"
+        versionCode = 5
+        versionName = "0.3.4-alpha"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -51,6 +52,8 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/NOTICE.md"
             excludes += "META-INF/LICENSE.md"
+            excludes += "META-INF/LICENSE.txt"
+            excludes += "META-INF/NOTICE.txt"
         }
     }
 }
@@ -69,4 +72,18 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // Real IMAP / SMTP Mail Engine (Gmail App Password, Outlook, iCloud, Custom IMAP)
+    implementation("com.sun.mail:android-mail:1.6.7")
+    implementation("com.sun.mail:android-activation:1.6.7")
+
+    // Local Offline SQLite Cache (Room)
+    val roomVersion = "2.6.1"
+    implementation("androidx.room:room-runtime:$roomVersion")
+    implementation("androidx.room:room-ktx:$roomVersion")
+    ksp("androidx.room:room-compiler:$roomVersion")
+
+    // HTML Email & Image Extraction + Async Image Rendering
+    implementation("org.jsoup:jsoup:1.18.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 }
