@@ -14,6 +14,7 @@ data class MailUiState(
     val activeAccountIndex: Int = 0,
     val currentFolder: MailFolder = MailFolder.INBOX,
     val messages: List<EmailMessage> = emptyList(),
+    val autoSortedSpam: List<EmailMessage> = emptyList(),
     val searchQuery: String = "",
     val isLoading: Boolean = false,
     val errorBanner: String? = null,
@@ -32,14 +33,23 @@ data class MailUiState(
         get() = accounts.getOrNull(activeAccountIndex)
 
     val filteredMessages: List<EmailMessage>
-        get() = if (searchQuery.isBlank()) {
-            messages
-        } else {
-            messages.filter {
-                it.subject.contains(searchQuery, ignoreCase = true) ||
-                    it.senderName.contains(searchQuery, ignoreCase = true) ||
-                    it.senderEmail.contains(searchQuery, ignoreCase = true) ||
-                    it.snippet.contains(searchQuery, ignoreCase = true)
+        get() {
+            val baseList = when {
+                currentFolder == MailFolder.INBOX && customization.autoFilterSpam ->
+                    messages.filterNot { it.isAutoFlaggedSpam }
+                currentFolder == MailFolder.SPAM ->
+                    (autoSortedSpam + messages).distinctBy { it.uid }
+                else -> messages
+            }
+            return if (searchQuery.isBlank()) {
+                baseList
+            } else {
+                baseList.filter {
+                    it.subject.contains(searchQuery, ignoreCase = true) ||
+                        it.senderName.contains(searchQuery, ignoreCase = true) ||
+                        it.senderEmail.contains(searchQuery, ignoreCase = true) ||
+                        it.snippet.contains(searchQuery, ignoreCase = true)
+                }
             }
         }
 }
@@ -65,16 +75,37 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshInbox() {
         val account = _uiState.value.activeAccount ?: return
         val folder = _uiState.value.currentFolder
+        val autoFilter = _uiState.value.customization.autoFilterSpam
+
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorBanner = null) }
             val result = engine.fetchMessages(account, folder)
             result.fold(
                 onSuccess = { list ->
-                    _uiState.update { it.copy(messages = list, isLoading = false) }
+                    if (folder == MailFolder.INBOX && autoFilter) {
+                        val detectedSpam = list.filter { it.isAutoFlaggedSpam }
+                        val cleanInbox = list.filterNot { it.isAutoFlaggedSpam }
+                        _uiState.update {
+                            it.copy(
+                                messages = cleanInbox,
+                                autoSortedSpam = detectedSpam,
+                                isLoading = false,
+                                statusToast = if (detectedSpam.isNotEmpty()) {
+                                    "Auto-sorted ${detectedSpam.size} spam email${if (detectedSpam.size > 1) "s" else ""}"
+                                } else it.statusToast
+                            )
+                        }
+                        detectedSpam.forEach { spamMsg ->
+                            launch { engine.applyMessageAction(account, spamMsg, SwipeAction.SPAM) }
+                        }
+                    } else {
+                        _uiState.update { it.copy(messages = list, isLoading = false) }
+                    }
                 },
                 onFailure = { err ->
                     _uiState.update {
                         it.copy(
+                            messages = emptyList(),
                             isLoading = false,
                             errorBanner = err.localizedMessage ?: "Failed to sync ${folder.label}"
                         )
@@ -86,7 +117,14 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectFolder(folder: MailFolder) {
         if (_uiState.value.currentFolder == folder) return
-        _uiState.update { it.copy(currentFolder = folder, selectedMessage = null) }
+        _uiState.update {
+            it.copy(
+                currentFolder = folder,
+                selectedMessage = null,
+                messages = emptyList(),
+                errorBanner = null
+            )
+        }
         refreshInbox()
     }
 
@@ -99,7 +137,8 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
                 activeAccountIndex = wrapped,
                 showAccountModal = false,
                 selectedMessage = null,
-                messages = emptyList()
+                messages = emptyList(),
+                autoSortedSpam = emptyList()
             )
         }
         refreshInbox()
@@ -109,6 +148,17 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         val size = _uiState.value.accounts.size
         if (size <= 1) return
         switchAccount(_uiState.value.activeAccountIndex + delta)
+    }
+
+    fun updateActiveAccountName(newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        val idx = _uiState.value.activeAccountIndex
+        val updated = _uiState.value.accounts.mapIndexed { index, acc ->
+            if (index == idx) acc.copy(displayName = trimmed) else acc
+        }
+        storage.saveAccounts(updated)
+        _uiState.update { it.copy(accounts = updated, statusToast = "Display name updated") }
     }
 
     fun addAccount(account: EmailAccount, onComplete: (Boolean, String?) -> Unit) {
@@ -126,7 +176,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
                             showAddAccountDialog = false,
                             showAccountModal = false,
                             isLoading = false,
-                            statusToast = "Connected ${account.email}"
+                            statusToast = "Connected ${account.displayName}"
                         )
                     }
                     refreshInbox()
@@ -147,7 +197,8 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 accounts = updated,
                 activeAccountIndex = 0,
-                messages = emptyList()
+                messages = emptyList(),
+                autoSortedSpam = emptyList()
             )
         }
         if (updated.isNotEmpty()) refreshInbox()
@@ -165,7 +216,11 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 SwipeAction.DELETE, SwipeAction.SPAM -> state.messages.filterNot { it.uid == message.uid }
             }
-            state.copy(messages = updatedList, statusToast = action.label)
+            state.copy(
+                messages = updatedList,
+                autoSortedSpam = state.autoSortedSpam.filterNot { it.uid == message.uid },
+                statusToast = action.label
+            )
         }
 
         viewModelScope.launch {

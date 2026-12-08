@@ -22,6 +22,31 @@ import javax.mail.internet.MimeMessage
 
 class MailEngine {
 
+    private val spamTriggers = listOf(
+        "congratulations you won", "claim your prize", "act now", "urgent account verification",
+        "your account has been suspended", "bitcoin investment", "crypto giveaway",
+        "casino bonus", "free gift card", "100% free", "wire transfer", "lottery winner",
+        "click below to verify", "unclaimed funds", "viagra", "cialis", "weight loss miracle"
+    )
+
+    private fun isLikelySpam(msg: Message, senderEmail: String, subject: String, snippet: String): Boolean {
+        val spamFlag = msg.getHeader("X-Spam-Flag")?.firstOrNull()
+        if (spamFlag != null && spamFlag.equals("YES", ignoreCase = true)) return true
+
+        val spamStatus = msg.getHeader("X-Spam-Status")?.firstOrNull()
+        if (spamStatus != null && spamStatus.startsWith("Yes", ignoreCase = true)) return true
+
+        val combined = "${subject.lowercase()} ${snippet.lowercase()}"
+        val hitCount = spamTriggers.count { combined.contains(it) }
+        if (hitCount >= 2) return true
+
+        val domain = senderEmail.substringAfter("@", "").lowercase()
+        if (domain.endsWith(".xyz") || domain.endsWith(".top") || domain.endsWith(".click") || domain.endsWith(".loan")) {
+            if (hitCount >= 1) return true
+        }
+        return false
+    }
+
     private fun createImapStore(account: EmailAccount): Store {
         val props = Properties().apply {
             put("mail.store.protocol", "imaps")
@@ -39,13 +64,15 @@ class MailEngine {
 
     private fun resolveFolder(store: Store, target: MailFolder): Folder? {
         for (candidate in target.imapKeywords) {
-            val f = store.getFolder(candidate)
+            val f = runCatching { store.getFolder(candidate) }.getOrNull()
             if (f != null && f.exists()) return f
         }
-        val allFolders = store.defaultFolder.list("*")
+        val allFolders = runCatching { store.defaultFolder.list("*") }.getOrDefault(emptyArray())
         return allFolders.firstOrNull { folder ->
             target.imapKeywords.any { key ->
-                folder.fullName.endsWith(key, ignoreCase = true)
+                folder.fullName.equals(key, ignoreCase = true) ||
+                    folder.fullName.endsWith("/$key", ignoreCase = true) ||
+                    folder.name.equals(key, ignoreCase = true)
             }
         }
     }
@@ -65,7 +92,7 @@ class MailEngine {
         runCatching {
             val store = createImapStore(account)
             val folder = resolveFolder(store, targetFolder)
-                ?: throw IllegalStateException("Folder ${targetFolder.label} not found on server")
+                ?: throw IllegalStateException("Folder '${targetFolder.label}' not found on server")
             folder.open(Folder.READ_ONLY)
 
             val total = folder.messageCount
@@ -88,15 +115,22 @@ class MailEngine {
                 val senderEmail = fromAddr?.address ?: ""
                 val sentDate = msg.sentDate ?: msg.receivedDate ?: Date()
                 val (plain, html) = extractContent(msg)
-                val cleanSnippet = plain.replace(Regex("\\s+"), " ").trim().take(180)
+                val cleanSnippet = plain.replace(Regex("\s+"), " ").trim().take(180)
                     .ifEmpty { "No preview available" }
+                val cleanSubject = (msg.subject ?: "(No Subject)")
+                    .replace(Regex("\s+"), " ")
+                    .trim()
+                    .ifEmpty { "(No Subject)" }
+
+                val flaggedSpam = targetFolder == MailFolder.INBOX &&
+                    isLikelySpam(msg, senderEmail, cleanSubject, cleanSnippet)
 
                 EmailMessage(
                     uid = uidFolder?.getUID(msg) ?: msg.messageNumber.toLong(),
                     messageNumber = msg.messageNumber,
                     senderName = senderName,
                     senderEmail = senderEmail,
-                    subject = msg.subject?.takeIf { it.isNotBlank() } ?: "(No Subject)",
+                    subject = cleanSubject,
                     snippet = cleanSnippet,
                     bodyText = plain.ifEmpty { "Empty message body" },
                     bodyHtml = html,
@@ -104,7 +138,8 @@ class MailEngine {
                     timestamp = sentDate.time,
                     isRead = msg.flags.contains(Flags.Flag.SEEN),
                     isStarred = msg.flags.contains(Flags.Flag.FLAGGED),
-                    folder = targetFolder
+                    folder = if (flaggedSpam) MailFolder.SPAM else targetFolder,
+                    isAutoFlaggedSpam = flaggedSpam
                 )
             }
 
@@ -121,7 +156,8 @@ class MailEngine {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val store = createImapStore(account)
-            val folder = resolveFolder(store, email.folder) ?: return@runCatching
+            val sourceFolderType = if (email.isAutoFlaggedSpam) MailFolder.INBOX else email.folder
+            val folder = resolveFolder(store, sourceFolderType) ?: return@runCatching
             folder.open(Folder.READ_WRITE)
             val uidFolder = folder as? UIDFolder
             val msg = uidFolder?.getMessageByUID(email.uid) ?: folder.getMessage(email.messageNumber)

@@ -4,9 +4,9 @@ import java.util.UUID
 
 enum class MailFolder(val label: String, val imapKeywords: List<String>) {
     INBOX("Inbox", listOf("INBOX")),
-    DRAFTS("Drafts", listOf("Drafts", "[Gmail]/Drafts", "Draft")),
-    SPAM("Spam", listOf("Junk", "Spam", "[Gmail]/Spam", "Bulk Mail")),
-    BIN("Bin", listOf("Trash", "Bin", "[Gmail]/Trash", "Deleted", "Deleted Items"))
+    DRAFTS("Drafts", listOf("[Gmail]/Drafts", "Drafts", "Draft")),
+    SPAM("Spam", listOf("[Gmail]/Spam", "Spam", "Junk", "Bulk Mail")),
+    BIN("Bin", listOf("[Gmail]/Trash", "Bin", "Trash", "Deleted", "Deleted Items"))
 }
 
 enum class SwipeAction(val label: String) {
@@ -17,7 +17,7 @@ enum class SwipeAction(val label: String) {
 }
 
 enum class CardDensity(val label: String, val verticalPaddingDp: Int, val spacingDp: Int) {
-    COMPACT("Compact", 10, 6),
+    COMPACT("Compact", 10, 8),
     COZY("Cozy", 14, 10),
     SPACIOUS("Spacious", 18, 14)
 }
@@ -54,17 +54,21 @@ data class EmailMessage(
     val timestamp: Long,
     val isRead: Boolean,
     val isStarred: Boolean,
-    val folder: MailFolder
+    val folder: MailFolder,
+    val isAutoFlaggedSpam: Boolean = false
 )
 
 data class UiCustomization(
     val amoledBlack: Boolean = false,
-    val glassOpacity: Float = 0.78f,
-    val cornerRadiusDp: Int = 16,
+    val glassOpacity: Float = 0.72f,
+    val dockOpacity: Float = 0.84f,
+    val headerOpacity: Float = 0.78f,
+    val cornerRadiusDp: Int = 18,
     val density: CardDensity = CardDensity.COZY,
     val accentColorHex: Long = 0xFF38BDF8,
     val showAvatars: Boolean = true,
     val previewLines: Int = 2,
+    val autoFilterSpam: Boolean = true,
     val swipeLeftAction: SwipeAction = SwipeAction.DELETE,
     val swipeRightAction: SwipeAction = SwipeAction.TOGGLE_READ,
     val visibleFolders: List<MailFolder> = listOf(

@@ -74,14 +74,17 @@ class StorageRepository(context: Context) {
 
         return UiCustomization(
             amoledBlack = uiPrefs.getBoolean("amoledBlack", false),
-            glassOpacity = uiPrefs.getFloat("glassOpacity", 0.78f),
-            cornerRadiusDp = uiPrefs.getInt("cornerRadiusDp", 16),
+            glassOpacity = uiPrefs.getFloat("glassOpacity", 0.72f),
+            dockOpacity = uiPrefs.getFloat("dockOpacity", 0.84f),
+            headerOpacity = uiPrefs.getFloat("headerOpacity", 0.78f),
+            cornerRadiusDp = uiPrefs.getInt("cornerRadiusDp", 18),
             density = runCatching {
                 CardDensity.valueOf(uiPrefs.getString("density", "COZY") ?: "COZY")
             }.getOrDefault(CardDensity.COZY),
             accentColorHex = uiPrefs.getLong("accentColorHex", 0xFF38BDF8),
             showAvatars = uiPrefs.getBoolean("showAvatars", true),
             previewLines = uiPrefs.getInt("previewLines", 2),
+            autoFilterSpam = uiPrefs.getBoolean("autoFilterSpam", true),
             swipeLeftAction = runCatching {
                 SwipeAction.valueOf(uiPrefs.getString("swipeLeft", "DELETE") ?: "DELETE")
             }.getOrDefault(SwipeAction.DELETE),
@@ -96,11 +99,14 @@ class StorageRepository(context: Context) {
         uiPrefs.edit()
             .putBoolean("amoledBlack", config.amoledBlack)
             .putFloat("glassOpacity", config.glassOpacity)
+            .putFloat("dockOpacity", config.dockOpacity)
+            .putFloat("headerOpacity", config.headerOpacity)
             .putInt("cornerRadiusDp", config.cornerRadiusDp)
             .putString("density", config.density.name)
             .putLong("accentColorHex", config.accentColorHex)
             .putBoolean("showAvatars", config.showAvatars)
             .putInt("previewLines", config.previewLines)
+            .putBoolean("autoFilterSpam", config.autoFilterSpam)
             .putString("swipeLeft", config.swipeLeftAction.name)
             .putString("swipeRight", config.swipeRightAction.name)
             .putString("visibleFolders", config.visibleFolders.joinToString(",") { it.name })
