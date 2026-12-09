@@ -116,6 +116,34 @@ class SquareLogoTest {
         assertEquals(brown, com.leumas.glassmail.domain.LogoColor.squareBackground(px, 48, 48))
     }
 
+    @Test fun whiteRoundedTileGivesWhite() {
+        // White tile with transparent rounded corners and a dark logo touching nothing near the edge (Amazon-like).
+        val px = IntArray(48 * 48) { i ->
+            val x = i % 48; val y = i / 48
+            val corner = (x < 5 || x > 42) && (y < 5 || y > 42)
+            when {
+                corner -> 0
+                x in 12..36 && y in 16..30 -> 0xFF232F3E.toInt()
+                else -> 0xFFFFFFFF.toInt()
+            }
+        }
+        assertEquals(0xFFFFFFFF.toInt(), com.leumas.glassmail.domain.LogoColor.squareBackground(px, 48, 48))
+    }
+
+    @Test fun cutoutRemovesTileButKeepsLogo() {
+        val white = 0xFFFFFFFF.toInt()
+        val dark = 0xFF232F3E.toInt()
+        // White tile, dark ring, white centre inside the ring.
+        val px = IntArray(32 * 32) { i ->
+            val x = i % 32; val y = i / 32
+            if ((x == 10 || x == 21) && y in 10..21 || (y == 10 || y == 21) && x in 10..21) dark else white
+        }
+        val out = com.leumas.glassmail.domain.LogoColor.removeBackground(px, 32, 32, white)
+        assertEquals(0, out[0] ushr 24)                // tile gone
+        assertEquals(0xFF, out[10 * 32 + 10] ushr 24)   // logo kept
+        assertEquals(0xFF, out[15 * 32 + 15] ushr 24)   // white enclosed by the logo kept
+    }
+
     @Test fun transparentLogoHasNoBackground() {
         val px = IntArray(48 * 48) { i -> val x = i % 48; val y = i / 48; if (x in 10..38 && y in 10..38) 0xFFFF9900.toInt() else 0 }
         assertEquals(0, com.leumas.glassmail.domain.LogoColor.squareBackground(px, 48, 48))

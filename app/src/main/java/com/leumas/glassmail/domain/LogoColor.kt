@@ -52,32 +52,80 @@ object LogoColor {
     }
 
     /**
-     * If the logo is a filled square/rectangle (opaque corners all the same colour, like Hotel Chocolat's),
-     * returns that background colour so the round avatar can be filled with it. Otherwise 0.
+     * The colour a logo sits on, if it has one: a filled square or rounded tile (Hotel Chocolat's brown,
+     * Amazon's white, ...). Samples a ring just inside the edges, skipping the corners so rounded tiles
+     * count too, and returns the colour when nearly all of the ring is opaque and that one colour.
+     * Returns 0 for logos on a transparent background.
      */
     fun squareBackground(pixels: IntArray, width: Int, height: Int): Int {
-        if (width < 4 || height < 4 || pixels.size < width * height) return 0
-        val corners = listOf(0 to 0, width - 2 to 0, 0 to height - 2, width - 2 to height - 2).map { (x, y) ->
-            // Average a 2x2 patch, a pixel in from the edge to skip anti-aliasing.
-            var a = 0; var r = 0; var g = 0; var b = 0
-            for (dy in 0..1) for (dx in 0..1) {
-                val px = (x + dx).coerceIn(1, width - 2)
-                val py = (y + dy).coerceIn(1, height - 2)
-                val p = pixels[py * width + px]
-                a += (p ushr 24) and 0xFF; r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF
+        if (width < 8 || height < 8 || pixels.size < width * height) return 0
+        val inset = maxOf(1, width / 24)
+        val samples = ArrayList<Int>()
+        for (depth in inset..inset + 1) {
+            for (step in 0..24) {
+                val tx = (width * (0.2f + 0.6f * step / 24f)).toInt().coerceIn(0, width - 1)
+                val ty = (height * (0.2f + 0.6f * step / 24f)).toInt().coerceIn(0, height - 1)
+                samples += pixels[depth * width + tx]
+                samples += pixels[(height - 1 - depth) * width + tx]
+                samples += pixels[ty * width + depth]
+                samples += pixels[ty * width + (width - 1 - depth)]
             }
-            intArrayOf(a / 4, r / 4, g / 4, b / 4)
         }
-        if (corners.any { it[0] < 220 }) return 0
-        for (ch in 1..3) {
-            val vals = corners.map { it[ch] }
-            if (vals.max() - vals.min() > 36) return 0
-        }
-        val r = corners.sumOf { it[1] } / 4
-        val g = corners.sumOf { it[2] } / 4
-        val b = corners.sumOf { it[3] } / 4
+        val opaque = samples.filter { ((it ushr 24) and 0xFF) >= 220 }
+        if (opaque.size < samples.size * 0.85f) return 0
+        // Most common colour (coarsely bucketed), then the average of everything close to it.
+        val mode = opaque.groupingBy { (it shr 4) and 0x0F0F0F }.eachCount().maxByOrNull { it.value }!!.key
+        val seed = opaque.first { ((it shr 4) and 0x0F0F0F) == mode }
+        val close = opaque.filter { distance(it, seed) <= 40 }
+        if (close.size < samples.size * 0.8f) return 0
+        val r = close.sumOf { (it shr 16) and 0xFF } / close.size
+        val g = close.sumOf { (it shr 8) and 0xFF } / close.size
+        val b = close.sumOf { it and 0xFF } / close.size
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
+
+    /**
+     * Cuts a logo out of its background: flood-fills in from the edges through pixels close to [background]
+     * and makes them transparent (with a soft edge), so a white or coloured tile doesn't show as a box.
+     * Colour inside the logo that merely matches the background (e.g. white text) is kept.
+     */
+    fun removeBackground(pixels: IntArray, width: Int, height: Int, background: Int): IntArray {
+        val out = pixels.copyOf()
+        val visited = BooleanArray(width * height)
+        val queue = ArrayDeque<Int>()
+        fun consider(i: Int) {
+            if (visited[i]) return
+            val p = pixels[i]
+            val transparent = ((p ushr 24) and 0xFF) < 40
+            if (transparent || distance(p, background) <= 72) {
+                visited[i] = true
+                queue.addLast(i)
+            }
+        }
+        for (x in 0 until width) { consider(x); consider((height - 1) * width + x) }
+        for (y in 0 until height) { consider(y * width); consider(y * width + width - 1) }
+        while (queue.isNotEmpty()) {
+            val i = queue.removeFirst()
+            val p = pixels[i]
+            val d = distance(p, background)
+            val keep = ((d - 28) / 44f).coerceIn(0f, 1f) // 0 = fully background, 1 = keep
+            val a = (((p ushr 24) and 0xFF) * keep).toInt()
+            out[i] = (a shl 24) or (p and 0xFFFFFF)
+            val x = i % width
+            val y = i / width
+            if (x > 0) consider(i - 1)
+            if (x < width - 1) consider(i + 1)
+            if (y > 0) consider(i - width)
+            if (y < height - 1) consider(i + width)
+        }
+        return out
+    }
+
+    private fun distance(a: Int, b: Int): Int = maxOf(
+        kotlin.math.abs(((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)),
+        kotlin.math.abs(((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)),
+        kotlin.math.abs((a and 0xFF) - (b and 0xFF))
+    )
 
     /** Lifts very dark brand colours so they still read as a glow on glass. */
     private fun brighten(r: Int, g: Int, b: Int): Int {

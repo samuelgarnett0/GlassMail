@@ -69,6 +69,11 @@ enum class GridColumns(val label: String, val description: String) {
 }
 
 /** How much each card shows. */
+enum class WatermarkStyle(val label: String, val description: String) {
+    CIRCLE("Ambient circle", "A faded logo in a soft circle"),
+    BIG("Big logo", "A large faded logo, cut off by the card's edge")
+}
+
 enum class CardDensity(val label: String, val description: String, val previewLines: Int) {
     COMPACT("Compact", "Sender and subject only", 0),
     COMFORTABLE("Comfortable", "Plus a two-line preview", 2),
@@ -144,6 +149,7 @@ data class GlassThemeConfig(
     val showSenderLogo: Boolean = true,
     /** The large faded logo in the background of the card. */
     val showLogoWatermark: Boolean = true,
+    val watermarkStyle: WatermarkStyle = WatermarkStyle.CIRCLE,
     /** Key info pills (amounts, tracking, codes...). */
     val showKeyInfo: Boolean = true,
     /** Swipe right to bin (towards the Bin in the bar); left archives. */

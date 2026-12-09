@@ -18,6 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.Image
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -37,7 +42,12 @@ import com.leumas.glassmail.model.ConnectedAccount
 import java.io.File
 
 /** Colours sampled from a logo: its brand colour, and its background if it's a filled square (else null). */
-data class LogoInfo(val accent: Color?, val squareBackground: Color?)
+data class LogoInfo(
+    val accent: Color?,
+    val squareBackground: Color?,
+    /** The logo with its tile cut away (for the faded watermark), when it has a tile background. */
+    val cutout: ImageBitmap? = null
+)
 
 private val logoInfoCache = ConcurrentHashMap<String, LogoInfo>()
 
@@ -52,7 +62,7 @@ fun rememberLogoInfo(url: String?): LogoInfo? {
             val request = ImageRequest.Builder(context)
                 .data(url)
                 .allowHardware(false)
-                .size(64)
+                .size(160)
                 .build()
             val drawable = context.imageLoader.execute(request).drawable ?: return@runCatching LogoInfo(null, null)
             withContext(Dispatchers.Default) {
@@ -61,9 +71,17 @@ fun rememberLogoInfo(url: String?): LogoInfo? {
                 bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
                 val accent = LogoColor.dominant(pixels)
                 val square = LogoColor.squareBackground(pixels, bmp.width, bmp.height)
+                val cutout = if (square != 0) {
+                    val big = drawable.toBitmap(160, 160, android.graphics.Bitmap.Config.ARGB_8888)
+                    val bigPx = IntArray(160 * 160)
+                    big.getPixels(bigPx, 0, 160, 0, 0, 160, 160)
+                    val cut = LogoColor.removeBackground(bigPx, 160, 160, square)
+                    android.graphics.Bitmap.createBitmap(cut, 160, 160, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+                } else null
                 LogoInfo(
                     accent = accent.takeIf { it != 0 }?.let { Color(it) },
-                    squareBackground = square.takeIf { it != 0 }?.let { Color(it) }
+                    squareBackground = square.takeIf { it != 0 }?.let { Color(it) },
+                    cutout = cutout
                 )
             }
         }.getOrDefault(LogoInfo(null, null))
@@ -85,6 +103,20 @@ fun rememberSenderLogo(senderEmail: String): String? {
         if (url == null) url = SenderLogoLookup.logoForEmail(senderEmail)
     }
     return url
+}
+
+/**
+ * The logo for a faded watermark: with any white or coloured tile cut away so it never shows as a box.
+ * Falls back to the plain logo while sampling or when the logo has no tile.
+ */
+@Composable
+fun LogoWatermarkImage(url: String, modifier: Modifier = Modifier, onError: () -> Unit = {}) {
+    val cutout = rememberLogoInfo(url)?.cutout
+    if (cutout != null) {
+        Image(bitmap = cutout, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
+    } else {
+        SenderLogoImage(url = url, modifier = modifier, onError = onError)
+    }
 }
 
 @Composable
@@ -164,12 +196,15 @@ fun AccountAvatar(
     val photo = account?.avatarPath?.let { File(it) }?.takeIf { it.exists() }
     var gravatarFailed by remember(account?.email) { mutableStateOf(false) }
     val initials = account?.initials ?: "GM"
+    // Solid, not see-through: the picture sits over the account name pill.
+    val palette = LocalGlassPalette.current
+    val solidBase = if (palette.isLight) Color.White else Color(0xFF0E1822)
 
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(accentColor.copy(alpha = 0.2f))
+            .background(accentColor.copy(alpha = 0.22f).compositeOver(solidBase))
             .border(1.dp, accentColor.copy(alpha = 0.5f), CircleShape),
         contentAlignment = Alignment.Center
     ) {

@@ -77,6 +77,9 @@ import com.leumas.glassmail.domain.SenderBrandResolver
 import com.leumas.glassmail.model.EmailMessage
 import com.leumas.glassmail.model.GlassStyleMode
 import com.leumas.glassmail.model.CardDensity
+import com.leumas.glassmail.model.WatermarkStyle
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import com.leumas.glassmail.model.GlassThemeConfig
 import com.leumas.glassmail.model.MailDestination
 import com.leumas.glassmail.model.SwipeLayout
@@ -543,7 +546,37 @@ fun SenderDayStackCard(
             }
 
             // Large faded brand mark on the right of the card.
-            if (config.showLogoWatermark) Box(
+            if (config.showLogoWatermark && config.watermarkStyle == WatermarkStyle.BIG) {
+                // Big blown-up logo, cut off by the card's edge.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(cardRadius))
+                ) {
+                    val bigModifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .offset(x = 46.dp)
+                        .requiredSize(170.dp)
+                        .graphicsLayer { alpha = if (showLogo) 0.17f else 1f }
+                    if (showLogo) {
+                        LogoWatermarkImage(url = logoUrl!!, modifier = bigModifier, onError = { logoFailed = true })
+                    } else {
+                        Text(
+                            text = brand.shortBadge,
+                            color = brand.brandColor.copy(alpha = brand.watermarkAlpha * 2.4f),
+                            fontSize = 96.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-4).sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .offset(x = 30.dp)
+                                .wrapContentWidth(unbounded = true)
+                        )
+                    }
+                }
+            } else if (config.showLogoWatermark) Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 10.dp)
@@ -554,7 +587,7 @@ fun SenderDayStackCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (showLogo) {
-                    SenderLogoImage(
+                    LogoWatermarkImage(
                         url = logoUrl!!,
                         modifier = Modifier
                             .size(60.dp)

@@ -20,8 +20,8 @@ android {
         applicationId = "com.leumas.glassmail"
         minSdk = 28
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.6.0-alpha"
+        versionCode = 9
+        versionName = "0.6.1-alpha"
 
         vectorDrawables {
             useSupportLibrary = true

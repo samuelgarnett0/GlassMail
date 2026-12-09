@@ -9,6 +9,15 @@ data class Release(val version: String, val date: String, val title: String, val
 object Changelog {
     val releases: List<Release> = listOf(
         Release(
+            "0.6.1", "9 Dec 2026", "Cleaner logos",
+            listOf(
+                "Any logo on a tile (white like Amazon's, or coloured) now fills its circle with the tile's colour. This includes tiles with rounded corners.",
+                "The faded logo behind each card no longer shows a white box: the tile is cut away and only the logo stays.",
+                "New \"Big logo\" style: a large faded logo cut off by the card's edge (Settings → Cards & Gestures).",
+                "Your profile picture is now solid, so the account name pill under it looks clean."
+            )
+        ),
+        Release(
             "0.6.0", "9 Dec 2026", "Wide screens, smart actions & account names",
             listOf(
                 "Two or three columns of cards on an open foldable or a tablet (Settings → Cards & Gestures → Columns).",

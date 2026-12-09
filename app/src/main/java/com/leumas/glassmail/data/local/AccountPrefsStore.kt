@@ -110,6 +110,7 @@ object AccountPrefsStore {
             put("cardDensity", theme.cardDensity.name)
             put("showSenderLogo", theme.showSenderLogo)
             put("showLogoWatermark", theme.showLogoWatermark)
+            put("watermarkStyle", theme.watermarkStyle.name)
             put("showKeyInfo", theme.showKeyInfo)
             put("binOnRight", theme.binOnRight)
             put("lastSeenChangelog", theme.lastSeenChangelog)
@@ -195,6 +196,7 @@ object AccountPrefsStore {
             cardDensity = o.enumOr("cardDensity", d.cardDensity),
             showSenderLogo = o.optBoolean("showSenderLogo", d.showSenderLogo),
             showLogoWatermark = o.optBoolean("showLogoWatermark", d.showLogoWatermark),
+            watermarkStyle = o.enumOr("watermarkStyle", d.watermarkStyle),
             showKeyInfo = o.optBoolean("showKeyInfo", d.showKeyInfo),
             binOnRight = o.optBoolean("binOnRight", d.binOnRight),
             lastSeenChangelog = o.optString("lastSeenChangelog", d.lastSeenChangelog)

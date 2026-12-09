@@ -20,7 +20,7 @@ Clean, optical-refraction glass email client for Android (phones, tablets, and f
 - **Smart actions**: tap a key info pill to track the parcel on the carrier's site, copy an amount or code, call a phone number, or add an appointment or due date to your calendar.
 - **Bin on the right**: pull right to bin (the crumpled card drops into the Bin), left to archive. Swap sides in Settings.
 - **Account names & switching**: name each account (e.g. "Gmail", "Main"); the name sits in a pill under your picture. Swipe the picture left or right to switch account.
-- **Square logos** fill their circle with their own background colour.
+- **Tiled logos** (white or coloured, square or rounded) fill their circle with the tile colour, and the faded card watermark has the tile cut away. The watermark can be an ambient circle or a big logo cut off by the card edge.
 - **Mark as spam / Not spam** from an open email or the quick summary.
 - **What's new**: a changelog in Settings, and a popup once after each update. Add entries in `domain/Changelog.kt`.
 - **Quick glance**: a carousel of the emails that most need you (unread, starred, deliveries, codes, bills) at the top of the Inbox. Can be turned off, and the count adjusted.

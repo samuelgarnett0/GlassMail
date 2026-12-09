@@ -63,6 +63,7 @@ import com.leumas.glassmail.domain.Changelog
 import com.leumas.glassmail.domain.Release
 import com.leumas.glassmail.model.CardDensity
 import com.leumas.glassmail.model.GridColumns
+import com.leumas.glassmail.model.WatermarkStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -876,6 +877,25 @@ private fun CardsSection(config: GlassThemeConfig, accentColor: Color, onUpdateC
         }
         SwitchRow("Background logo watermark", config.showLogoWatermark) {
             onUpdateConfig(config.copy(showLogoWatermark = it))
+        }
+        if (config.showLogoWatermark) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                WatermarkStyle.entries.forEach { style ->
+                    val selected = config.watermarkStyle == style
+                    OptionCard(
+                        selected,
+                        accentColor,
+                        onClick = { onUpdateConfig(config.copy(watermarkStyle = style)) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(style.label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(style.description, color = TextSecondary, fontSize = 10.sp, lineHeight = 13.sp)
+                        }
+                        RadioDot(selected, accentColor)
+                    }
+                }
+            }
         }
         SwitchRow("Key info & smart actions", config.showKeyInfo) {
             onUpdateConfig(config.copy(showKeyInfo = it))
