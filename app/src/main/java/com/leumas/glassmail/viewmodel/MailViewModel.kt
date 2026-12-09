@@ -53,6 +53,18 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     /** False until saved accounts/settings have been read, so we never flash the login page by mistake. */
     var isReady by mutableStateOf(false)
         private set
+
+    // In-app updates (GitHub releases)
+    var availableUpdate by mutableStateOf<com.leumas.glassmail.data.remote.AppUpdate?>(null)
+        private set
+    var updateStatus by mutableStateOf<com.leumas.glassmail.data.remote.UpdateStatus>(com.leumas.glassmail.data.remote.UpdateStatus.Idle)
+        private set
+    var updatePillDismissed by mutableStateOf(false)
+    var showUpdateSheet by mutableStateOf(false)
+    private var updateJob: kotlinx.coroutines.Job? = null
+    val installedVersionName: String by lazy {
+        runCatching { com.leumas.glassmail.data.remote.AppUpdater.currentVersionName(appContext) }.getOrDefault("?")
+    }
     var screen by mutableStateOf(AppScreen.WELCOME)
 
     var activeAccountId by mutableStateOf("")
@@ -121,6 +133,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             }
             usedStorageMb = cacheManager.currentCacheSizeMb()
             isReady = true
+            if (themeConfig.autoCheckUpdates) checkForUpdates()
             if (accounts.isNotEmpty()) refreshActiveAccount()
         }
 
@@ -141,6 +154,78 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---- Settings ---------------------------------------------------------------------------
+
+    /** Looks for a newer GlassMail on GitHub. [manual] checks report "up to date" / errors in Settings. */
+    fun checkForUpdates(manual: Boolean = false) {
+        val busy = updateStatus is com.leumas.glassmail.data.remote.UpdateStatus.Downloading ||
+            updateStatus == com.leumas.glassmail.data.remote.UpdateStatus.Checking
+        if (busy) return
+        viewModelScope.launch {
+            if (manual) updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Checking
+            val result = runCatching {
+                com.leumas.glassmail.data.remote.AppUpdater.check(
+                    com.leumas.glassmail.data.remote.AppUpdater.currentVersionCode(appContext)
+                )
+            }
+            result.onSuccess { update ->
+                if (update != null && update.versionCode != availableUpdate?.versionCode) {
+                    availableUpdate = update
+                    updatePillDismissed = false
+                    updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Idle
+                } else if (update == null && manual) {
+                    updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.UpToDate
+                } else if (manual) {
+                    updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Idle
+                }
+            }.onFailure {
+                if (manual) updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Failed("Couldn't reach GitHub. Check your connection.")
+            }
+        }
+    }
+
+    /** Downloads the update (if needed) and opens Android's installer. */
+    fun startUpdate() {
+        val update = availableUpdate ?: return
+        when (val status = updateStatus) {
+            is com.leumas.glassmail.data.remote.UpdateStatus.Downloading -> return
+            is com.leumas.glassmail.data.remote.UpdateStatus.Ready -> { installDownloaded(status.apk); return }
+            is com.leumas.glassmail.data.remote.UpdateStatus.NeedsPermission -> { installDownloaded(status.apk); return }
+            else -> Unit
+        }
+        updateJob = viewModelScope.launch {
+            updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Downloading(0f)
+            runCatching {
+                com.leumas.glassmail.data.remote.AppUpdater.download(appContext, update) { p ->
+                    updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Downloading(p)
+                }
+            }.onSuccess { apk ->
+                if (com.leumas.glassmail.data.remote.AppUpdater.signatureMatches(appContext, apk) == false) {
+                    updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.SignatureMismatch
+                } else {
+                    installDownloaded(apk)
+                }
+            }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Failed(e.message ?: "Download failed")
+            }
+        }
+    }
+
+    private fun installDownloaded(apk: java.io.File) {
+        if (!com.leumas.glassmail.data.remote.AppUpdater.canInstall(appContext)) {
+            updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.NeedsPermission(apk)
+            com.leumas.glassmail.data.remote.AppUpdater.openInstallPermissionSettings(appContext)
+            return
+        }
+        updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Ready(apk)
+        runCatching { com.leumas.glassmail.data.remote.AppUpdater.install(appContext, apk) }
+            .onFailure { updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Failed("Couldn't open the installer") }
+    }
+
+    fun cancelUpdateDownload() {
+        updateJob?.cancel()
+        updateStatus = com.leumas.glassmail.data.remote.UpdateStatus.Idle
+    }
 
     fun updateThemeConfig(updated: GlassThemeConfig) {
         themeConfig = updated

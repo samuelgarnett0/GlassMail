@@ -77,6 +77,7 @@ import com.leumas.glassmail.ui.screens.GlassBackdrop
 import com.leumas.glassmail.ui.screens.LoginScreen
 import com.leumas.glassmail.ui.screens.SettingsScreen
 import com.leumas.glassmail.ui.screens.SettingsSection
+import com.leumas.glassmail.ui.screens.UpdateInfo
 import com.leumas.glassmail.ui.screens.WelcomeScreen
 import com.leumas.glassmail.ui.screens.backdropBrush
 import com.leumas.glassmail.ui.sheets.QuickSummarySheet
@@ -85,6 +86,8 @@ import com.leumas.glassmail.ui.theme.TextSecondary
 import com.leumas.glassmail.viewmodel.AppScreen
 import com.leumas.glassmail.viewmodel.MailViewModel
 import kotlinx.coroutines.delay
+import com.leumas.glassmail.ui.components.UpdatePill
+import com.leumas.glassmail.ui.components.UpdateSheet
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
@@ -206,6 +209,13 @@ fun GlassMailApp(vm: MailViewModel) {
                 onSignOut = { vm.signOut(it) },
                 onSetAccountPhoto = { id, uri -> vm.setAccountPhoto(id, uri) },
                 onSetNickname = { id, name -> vm.setAccountNickname(id, name) },
+                updateInfo = UpdateInfo(
+                    installedVersion = vm.installedVersionName,
+                    available = vm.availableUpdate,
+                    status = vm.updateStatus
+                ),
+                onCheckUpdates = { vm.checkForUpdates(manual = true) },
+                onOpenUpdate = { vm.showUpdateSheet = true },
                 onAddAccount = {
                     vm.settingsSection = null
                     vm.screen = AppScreen.LOGIN
@@ -272,6 +282,20 @@ fun GlassMailApp(vm: MailViewModel) {
                 vm.showComposeSheet = false
             },
             onDismiss = { vm.showComposeSheet = false }
+        )
+    }
+
+    // In-app update: what's new in it, and the download / install button.
+    val pendingUpdate = vm.availableUpdate
+    if (vm.showUpdateSheet && pendingUpdate != null) {
+        UpdateSheet(
+            update = pendingUpdate,
+            status = vm.updateStatus,
+            currentVersion = vm.installedVersionName,
+            accentColor = accentColor,
+            onUpdate = { vm.startUpdate() },
+            onCancelDownload = { vm.cancelUpdateDownload() },
+            onDismiss = { vm.showUpdateSheet = false }
         )
     }
 
@@ -681,6 +705,22 @@ private fun InboxHeader(
         horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val update = vm.availableUpdate
+        AnimatedVisibility(
+            visible = update != null && !vm.updatePillDismissed,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        ) {
+            if (update != null) {
+                UpdatePill(
+                    update = update,
+                    status = vm.updateStatus,
+                    accentColor = accentColor,
+                    onOpen = { vm.showUpdateSheet = true },
+                    onDismiss = { vm.updatePillDismissed = true }
+                )
+            }
+        }
+
         AccountSwitcherAvatar(
             vm = vm,
             accentColor = accentColor,

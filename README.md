@@ -22,7 +22,8 @@ Clean, optical-refraction glass email client for Android (phones, tablets, and f
 - **Account names & switching**: name each account (e.g. "Gmail", "Main"); the name sits in a pill under your picture. Swipe the picture left or right to switch account.
 - **Tiled logos** (white or coloured, square or rounded) fill their circle with the tile colour, and the faded card watermark has the tile cut away. The watermark can be an ambient circle or a big logo cut off by the card edge.
 - **Mark as spam / Not spam** from an open email or the quick summary.
-- **What's new**: a changelog in Settings, and a popup once after each update. Add entries in `domain/Changelog.kt`.
+- **What's new**: a changelog in Settings, and a popup once after each update. Add entries at the top of `app/src/main/resources/changelog.json`.
+- **In-app updates**: GlassMail checks this repository's GitHub releases. When a newer build exists, a pill at the top of the Inbox opens its changelog, with Update now to download and install it. CI publishes a release (tag `build-<versionCode>`) whenever `versionCode` goes up, signed with the key in the `GLASSMAIL_KEYSTORE_B64` repository secret.
 - **Quick glance**: a carousel of the emails that most need you (unread, starred, deliveries, codes, bills) at the top of the Inbox. Can be turned off, and the count adjusted.
 - **Collapsible date sections**: daily for the first week, then weekly, then monthly, then by year. Every step is adjustable, and older sections can start collapsed (Settings → Inbox Layout).
 - **Refracting lens**: on Android 13+ the Liquid lens bends and splits the colour of what's under its rim, and it stretches, squashes and wobbles as it moves.

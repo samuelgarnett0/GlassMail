@@ -149,3 +149,25 @@ class SquareLogoTest {
         assertEquals(0, com.leumas.glassmail.domain.LogoColor.squareBackground(px, 48, 48))
     }
 }
+
+class UpdaterTest {
+    @Test fun tagGivesVersionCode() {
+        assertEquals(10L, com.leumas.glassmail.data.remote.AppUpdater.versionCodeFromTag("build-10"))
+        assertEquals(null, com.leumas.glassmail.data.remote.AppUpdater.versionCodeFromTag("v0.7.0"))
+    }
+
+    @Test fun releaseNotesParse() {
+        val (title, notes) = com.leumas.glassmail.data.remote.AppUpdater.parseNotes(
+            "## Updates inside the app\n\n- First change\n- Second change\n"
+        )
+        assertEquals("Updates inside the app", title)
+        assertEquals(listOf("First change", "Second change"), notes)
+    }
+
+    @Test fun changelogResourceLoads() {
+        val releases = com.leumas.glassmail.domain.Changelog.releases
+        assert(releases.size >= 6)
+        assertEquals("0.7.0", releases.first().version)
+        assert(releases.all { it.changes.isNotEmpty() })
+    }
+}

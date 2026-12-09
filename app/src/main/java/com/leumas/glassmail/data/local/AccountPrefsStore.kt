@@ -111,6 +111,7 @@ object AccountPrefsStore {
             put("showSenderLogo", theme.showSenderLogo)
             put("showLogoWatermark", theme.showLogoWatermark)
             put("watermarkStyle", theme.watermarkStyle.name)
+            put("autoCheckUpdates", theme.autoCheckUpdates)
             put("showKeyInfo", theme.showKeyInfo)
             put("binOnRight", theme.binOnRight)
             put("lastSeenChangelog", theme.lastSeenChangelog)
@@ -197,6 +198,7 @@ object AccountPrefsStore {
             showSenderLogo = o.optBoolean("showSenderLogo", d.showSenderLogo),
             showLogoWatermark = o.optBoolean("showLogoWatermark", d.showLogoWatermark),
             watermarkStyle = o.enumOr("watermarkStyle", d.watermarkStyle),
+            autoCheckUpdates = o.optBoolean("autoCheckUpdates", d.autoCheckUpdates),
             showKeyInfo = o.optBoolean("showKeyInfo", d.showKeyInfo),
             binOnRight = o.optBoolean("binOnRight", d.binOnRight),
             lastSeenChangelog = o.optString("lastSeenChangelog", d.lastSeenChangelog)

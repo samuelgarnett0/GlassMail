@@ -113,6 +113,13 @@ import com.leumas.glassmail.ui.components.opticalGlass
 import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.ui.theme.TextSecondary
 
+/** What Settings → What's new shows about in-app updates. */
+data class UpdateInfo(
+    val installedVersion: String,
+    val available: com.leumas.glassmail.data.remote.AppUpdate?,
+    val status: com.leumas.glassmail.data.remote.UpdateStatus
+)
+
 enum class SettingsSection(val title: String) {
     HOME("Settings"),
     ACCOUNTS("Accounts"),
@@ -143,6 +150,9 @@ fun SettingsScreen(
     onSignOut: (String) -> Unit,
     onSetAccountPhoto: (String, android.net.Uri?) -> Unit,
     onSetNickname: (String, String) -> Unit,
+    updateInfo: UpdateInfo,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdate: () -> Unit,
     onAddAccount: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -201,7 +211,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingsSection.WHATS_NEW -> WhatsNewSection(accentColor)
+                    SettingsSection.WHATS_NEW -> WhatsNewSection(config, updateInfo, accentColor, onUpdateConfig, onCheckUpdates, onOpenUpdate)
                     SettingsSection.HAPTICS_SOUND -> {
                         GlassPanel(accentColor) {
                             SwitchRow("Scrub & gesture haptics", config.hapticsEnabled) {
@@ -312,7 +322,46 @@ private fun HomeSection(
 }
 
 @Composable
-private fun WhatsNewSection(accentColor: Color) {
+private fun WhatsNewSection(
+    config: GlassThemeConfig,
+    updateInfo: UpdateInfo,
+    accentColor: Color,
+    onUpdateConfig: (GlassThemeConfig) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdate: () -> Unit
+) {
+    GlassPanel(accentColor, highlighted = updateInfo.available != null) {
+        Text("App updates", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text("You have version ${updateInfo.installedVersion}", color = TextSecondary, fontSize = 12.sp)
+        val status = updateInfo.status
+        val available = updateInfo.available
+        val line = when {
+            status is com.leumas.glassmail.data.remote.UpdateStatus.Checking -> "Checking…"
+            status is com.leumas.glassmail.data.remote.UpdateStatus.Downloading -> "Downloading… ${(status.progress * 100).toInt()}%"
+            available != null -> "Version ${available.versionName} is available"
+            status is com.leumas.glassmail.data.remote.UpdateStatus.UpToDate -> "You're up to date"
+            status is com.leumas.glassmail.data.remote.UpdateStatus.Failed -> status.message
+            else -> null
+        }
+        if (line != null) Text(line, color = if (available != null) accentColor else TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (available != null) {
+                OutlinedButton(
+                    onClick = onOpenUpdate,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor)
+                ) { Text("See what's new & update", fontSize = 12.sp) }
+            } else {
+                OutlinedButton(
+                    onClick = onCheckUpdates,
+                    enabled = status !is com.leumas.glassmail.data.remote.UpdateStatus.Checking,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+                ) { Text("Check for updates", fontSize = 12.sp) }
+            }
+        }
+        SwitchRow("Check for updates automatically", config.autoCheckUpdates) {
+            onUpdateConfig(config.copy(autoCheckUpdates = it))
+        }
+    }
     Changelog.releases.forEachIndexed { i, release ->
         GlassPanel(accentColor, highlighted = i == 0) {
             ReleaseNotes(release, accentColor)

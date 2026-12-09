@@ -150,6 +150,7 @@ data class GlassThemeConfig(
     /** The large faded logo in the background of the card. */
     val showLogoWatermark: Boolean = true,
     val watermarkStyle: WatermarkStyle = WatermarkStyle.CIRCLE,
+    val autoCheckUpdates: Boolean = true,
     /** Key info pills (amounts, tracking, codes...). */
     val showKeyInfo: Boolean = true,
     /** Swipe right to bin (towards the Bin in the bar); left archives. */

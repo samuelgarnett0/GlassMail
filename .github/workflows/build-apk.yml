@@ -2,10 +2,13 @@ name: Build GlassMail Debug APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, ccr-5b2e4b8a-7jden8 ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write # publish GitHub releases for the in-app updater
 
 jobs:
   build:
@@ -26,6 +29,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # One fixed signing key for every build, so each new version installs over the last one.
+      # Add it once as the repository secret GLASSMAIL_KEYSTORE_B64 (base64 of the .p12 file).
+      - name: Load update signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.GLASSMAIL_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/glassmail-updates.p12"
+            echo "GLASSMAIL_KEYSTORE=$RUNNER_TEMP/glassmail-updates.p12" >> "$GITHUB_ENV"
+            echo "HAS_UPDATE_KEY=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::GLASSMAIL_KEYSTORE_B64 secret not set: building with a throwaway debug key and not publishing a release."
+          fi
+
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
@@ -34,3 +51,22 @@ jobs:
         with:
           name: GlassMail-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      # A release per version code (tag build-<versionCode>); the app checks these for updates.
+      # Pushes that don't bump versionCode don't publish anything new.
+      - name: Publish release for in-app updates
+        if: github.event_name != 'pull_request' && env.HAS_UPDATE_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VNAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          VCODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          TAG="build-$VCODE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"; exit 0
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk "GlassMail-$VNAME.apk"
+          jq -r '.[0] | "## \(.title)\n\n" + (.changes | map("- " + .) | join("\n"))' \
+            app/src/main/resources/changelog.json > notes.md
+          gh release create "$TAG" "GlassMail-$VNAME.apk" \
+            --title "GlassMail $VNAME" --notes-file notes.md --target "$GITHUB_SHA"
