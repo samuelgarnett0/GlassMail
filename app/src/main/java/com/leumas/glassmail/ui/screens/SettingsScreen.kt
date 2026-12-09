@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leumas.glassmail.model.AppBackgroundPreset
 import com.leumas.glassmail.model.BottomBarLabelMode
+import com.leumas.glassmail.model.BottomBarStyle
 import com.leumas.glassmail.model.ConnectedAccount
 import com.leumas.glassmail.model.FetchFrequencyOption
 import com.leumas.glassmail.model.GlassStyleMode
@@ -228,7 +229,7 @@ private fun HomeSection(
         Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = TextSecondary)
     }
 
-    SettingsRowTile(Icons.Outlined.ViewDay, "Bottom Bar", config.bottomBarLabelMode.label, accentColor) { open(SettingsSection.BOTTOM_BAR) }
+    SettingsRowTile(Icons.Outlined.ViewDay, "Bottom Bar", "${config.bottomBarStyle.label} • ${config.bottomBarLabelMode.label}", accentColor) { open(SettingsSection.BOTTOM_BAR) }
     SettingsRowTile(Icons.Outlined.Layers, "Cards", "Corner radius ${config.cardCornerRadiusDp}dp • Swipe thresholds", accentColor) { open(SettingsSection.CARDS) }
     SettingsRowTile(
         Icons.Outlined.AutoAwesome,
@@ -352,8 +353,36 @@ private fun AccountsSection(
 
 @Composable
 private fun BottomBarSection(config: GlassThemeConfig, accentColor: Color, onUpdateConfig: (GlassThemeConfig) -> Unit) {
+    Text("Style", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    BottomBarStyle.entries.forEach { style ->
+        val selected = config.bottomBarStyle == style
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .opticalGlass(
+                    shape = RoundedCornerShape(20.dp),
+                    baseColor = if (selected) Color(0xFF15293C) else Color(0xFF111E2B),
+                    glassOpacity = 0.9f,
+                    refractionEnabled = true,
+                    glowIntensity = if (selected) 0.4f else 0.12f,
+                    isHighlighted = selected,
+                    accentColor = accentColor
+                )
+                .clickable { onUpdateConfig(config.copy(bottomBarStyle = style)) }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(style.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(style.description, color = TextSecondary, fontSize = 12.sp)
+            }
+            RadioDot(selected, accentColor)
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text("Labels", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     Text(
-        "How the navigation pill labels Inbox, Sent, Spam and Bin.",
+        "How the bar labels Inbox, Sent, Spam and Bin.",
         color = TextSecondary,
         fontSize = 13.sp
     )
@@ -380,15 +409,7 @@ private fun BottomBarSection(config: GlassThemeConfig, accentColor: Color, onUpd
                     Text(mode.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(mode.description, color = TextSecondary, fontSize = 12.sp)
                 }
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .border(2.dp, if (selected) accentColor else TextSecondary, CircleShape)
-                        .padding(4.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) accentColor else Color.Transparent)
-                )
+                RadioDot(selected, accentColor)
             }
             LabelModePreview(mode, accentColor)
         }
@@ -403,6 +424,19 @@ private fun BottomBarSection(config: GlassThemeConfig, accentColor: Color, onUpd
             lineHeight = 17.sp
         )
     }
+}
+
+@Composable
+private fun RadioDot(selected: Boolean, accentColor: Color) {
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .border(2.dp, if (selected) accentColor else TextSecondary, CircleShape)
+            .padding(4.dp)
+            .clip(CircleShape)
+            .background(if (selected) accentColor else Color.Transparent)
+    )
 }
 
 @Composable

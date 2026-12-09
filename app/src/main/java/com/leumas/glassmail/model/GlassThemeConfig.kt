@@ -6,6 +6,12 @@ enum class GlassStyleMode(val label: String) {
     SOLID("Solid Dark")
 }
 
+/** Look of the bottom navigation bar's selection. */
+enum class BottomBarStyle(val label: String, val description: String) {
+    LIQUID_LENS("Liquid lens", "A glass bubble that magnifies the tab under it"),
+    CLASSIC("Classic pill", "Flat glass highlight, icons magnify as you scrub")
+}
+
 /** How the bottom navigation pill labels its destinations. */
 enum class BottomBarLabelMode(val label: String, val description: String) {
     HYBRID("Hybrid", "Icons, with the label fading in under the magnifier"),
@@ -38,5 +44,6 @@ data class GlassThemeConfig(
     val notificationsEnabled: Boolean = true,
     val priorityOnlyNotifications: Boolean = false,
     val accentColorHex: Long = 0xFF4FD1FFL,
-    val bottomBarLabelMode: BottomBarLabelMode = BottomBarLabelMode.HYBRID
+    val bottomBarLabelMode: BottomBarLabelMode = BottomBarLabelMode.BOTH,
+    val bottomBarStyle: BottomBarStyle = BottomBarStyle.LIQUID_LENS
 )

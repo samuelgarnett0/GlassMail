@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leumas.glassmail.model.BottomBarLabelMode
+import com.leumas.glassmail.model.BottomBarStyle
 import com.leumas.glassmail.model.GlassThemeConfig
 import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
@@ -140,6 +141,7 @@ fun SmoothScrubBar(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val labelMode = config.bottomBarLabelMode
+    val barStyle = config.bottomBarStyle
 
     var trackWidthPx by remember { mutableIntStateOf(1) }
     var trackLeftInRoot by remember { mutableFloatStateOf(0f) }
@@ -348,11 +350,12 @@ fun SmoothScrubBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Box(modifier = Modifier.weight(1f)) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .opticalGlass(
-                        shape = RoundedCornerShape(pillRadius),
+                        shape = if (barStyle == BottomBarStyle.LIQUID_LENS) CircleShape else RoundedCornerShape(pillRadius),
                         baseColor = Color(0xFF0A131C),
                         glassOpacity = config.glassOpacity,
                         refractionEnabled = config.refractionEnabled,
@@ -476,169 +479,76 @@ fun SmoothScrubBar(
                             }
                         }
                 ) {
-                    val thumbScale by animateFloatAsState(
-                        targetValue = if (isScrubbing) 1.06f else 1f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                        label = "thumb_scale"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(indicatorX.roundToInt(), 0) }
-                            .width(with(density) { slotWidthPx.toDp() })
-                            .height(52.dp)
-                            .graphicsLayer {
-                                scaleX = thumbScale
-                                scaleY = thumbScale
-                            }
-                            .opticalGlass(
-                                shape = RoundedCornerShape(22.dp),
-                                baseColor = Color(0xFF142738),
-                                glassOpacity = 0.92f,
-                                refractionEnabled = config.refractionEnabled,
-                                glowIntensity = glowAlpha,
-                                isHighlighted = true,
-                                accentColor = accentColor,
-                                borderWidth = 1.1.dp
-                            )
-                    )
-
-                    Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                        NavItems.forEachIndexed { index, spec ->
-                            val isBin = spec.destination == MailDestination.BIN
-                            val selected = hoveredIndex == index
-                            val center = slotWidthPx * (index + 0.5f)
-                            val lens = if (isScrubbing) lensStrength(abs(fingerX - center), slotWidthPx * 1.25f) else 0f
-
-                            // Springs that follow the finger closely while scrubbing, then settle softly.
-                            val stiffness = if (isScrubbing) 1500f else Spring.StiffnessLow
-                            val magnify by animateFloatAsState(
-                                targetValue = lens,
-                                animationSpec = spring(stiffness = stiffness, dampingRatio = 0.85f),
-                                label = "nav_lens_$index"
-                            )
-                            val reveal by animateFloatAsState(
-                                targetValue = if (isScrubbing) lens else if (selected) 1f else 0f,
-                                animationSpec = spring(stiffness = stiffness, dampingRatio = 0.9f),
-                                label = "nav_reveal_$index"
-                            )
-                            val tint = lerp(TextSecondary, Color.White, maxOf(magnify, if (selected) 1f else 0f))
-                            val labelText = if (spec.destination == MailDestination.INBOX && selectedCategory != MailCategory.ALL) {
-                                selectedCategory.label
-                            } else {
-                                spec.label
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .then(
-                                        if (isBin) {
-                                            Modifier.onGloballyPositioned { onBinPositioned(it.boundsInRoot().center) }
-                                        } else {
-                                            Modifier
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val binExtra = if (isBin) binBounce.value * 0.35f + binOpen * 0.22f else 0f
-                                val iconModifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        val s = 1f + 0.42f * magnify + binExtra
-                                        scaleX = s
-                                        scaleY = s
-                                        if (labelMode == BottomBarLabelMode.HYBRID) {
-                                            translationY = -7.dp.toPx() * reveal
-                                        }
-                                        if (isBin) rotationZ = binBounce.value * -18f + binOpen * -12f
-                                    }
-                                val iconTint = if (isBin && binOpen > 0.01f) lerp(tint, Color(0xFFFF6B81), binOpen) else tint
-
-                                when (labelMode) {
-                                    BottomBarLabelMode.ICON_ONLY -> {
-                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
-                                    }
-                                    BottomBarLabelMode.TEXT_ONLY -> {
-                                        Text(
-                                            text = labelText,
-                                            color = if (selected) accentColor else tint,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Clip,
-                                            modifier = Modifier.graphicsLayer {
-                                                val s = 1f + 0.28f * magnify + binExtra * 0.5f
-                                                scaleX = s
-                                                scaleY = s
-                                            }
-                                        )
-                                    }
-                                    BottomBarLabelMode.BOTH -> {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.graphicsLayer {
-                                                val s = 1f + 0.22f * magnify
-                                                scaleX = s
-                                                scaleY = s
-                                            }
-                                        ) {
-                                            Icon(
-                                                spec.icon,
-                                                contentDescription = null,
-                                                tint = iconTint,
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .graphicsLayer {
-                                                        if (isBin) {
-                                                            val s = 1f + binExtra
-                                                            scaleX = s
-                                                            scaleY = s
-                                                            rotationZ = binBounce.value * -18f + binOpen * -12f
-                                                        }
-                                                    }
-                                            )
-                                            Text(
-                                                text = labelText,
-                                                color = if (selected) accentColor else tint,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Clip
-                                            )
-                                        }
-                                    }
-                                    BottomBarLabelMode.HYBRID -> {
-                                        Icon(spec.icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
-                                        // Always laid out, only faded/moved with graphicsLayer:
-                                        // the label never changes the slot's height, so the icon can't jump.
-                                        Text(
-                                            text = labelText,
-                                            color = accentColor,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Clip,
-                                            modifier = Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .padding(bottom = 3.dp)
-                                                .graphicsLayer {
-                                                    alpha = reveal
-                                                    translationY = 4.dp.toPx() * (1f - reveal)
-                                                    val s = 0.85f + 0.15f * reveal
-                                                    scaleX = s
-                                                    scaleY = s
-                                                }
-                                        )
-                                    }
+                    if (barStyle == BottomBarStyle.CLASSIC) {
+                        val thumbScale by animateFloatAsState(
+                            targetValue = if (isScrubbing) 1.06f else 1f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                            label = "thumb_scale"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(indicatorX.roundToInt(), 0) }
+                                .width(with(density) { slotWidthPx.toDp() })
+                                .height(52.dp)
+                                .graphicsLayer {
+                                    scaleX = thumbScale
+                                    scaleY = thumbScale
                                 }
-                            }
-                        }
+                                .opticalGlass(
+                                    shape = RoundedCornerShape(22.dp),
+                                    baseColor = Color(0xFF142738),
+                                    glassOpacity = 0.92f,
+                                    refractionEnabled = config.refractionEnabled,
+                                    glowIntensity = glowAlpha,
+                                    isHighlighted = true,
+                                    accentColor = accentColor,
+                                    borderWidth = 1.1.dp
+                                )
+                        )
                     }
+
+                    NavItemsRow(
+                        labelMode = labelMode,
+                        hoveredIndex = hoveredIndex,
+                        isScrubbing = isScrubbing,
+                        fingerX = fingerX,
+                        slotWidthPx = slotWidthPx,
+                        selectedCategory = selectedCategory,
+                        accentColor = accentColor,
+                        binBounce = binBounce.value,
+                        binOpen = binOpen,
+                        perItemMagnify = barStyle == BottomBarStyle.CLASSIC,
+                        inLens = false,
+                        onBinPositioned = onBinPositioned,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
+            }
+
+            if (barStyle == BottomBarStyle.LIQUID_LENS) {
+                LiquidLens(
+                    indicatorX = indicatorX,
+                    slotWidthPx = slotWidthPx,
+                    trackWidthPx = trackWidthPx,
+                    isScrubbing = isScrubbing
+                ) {
+                    NavItemsRow(
+                        labelMode = labelMode,
+                        hoveredIndex = hoveredIndex,
+                        isScrubbing = isScrubbing,
+                        fingerX = fingerX,
+                        slotWidthPx = slotWidthPx,
+                        selectedCategory = selectedCategory,
+                        accentColor = accentColor,
+                        binBounce = binBounce.value,
+                        binOpen = binOpen,
+                        perItemMagnify = false,
+                        inLens = true,
+                        onBinPositioned = null,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
             }
 
             Box(
@@ -659,6 +569,161 @@ fun SmoothScrubBar(
                     tint = Color(0xFF04131D),
                     modifier = Modifier.size(24.dp)
                 )
+            }
+        }
+    }
+}
+
+/** The four destinations. Drawn once normally and, in Liquid lens style, again magnified inside the lens. */
+@Composable
+private fun NavItemsRow(
+    labelMode: BottomBarLabelMode,
+    hoveredIndex: Int,
+    isScrubbing: Boolean,
+    fingerX: Float,
+    slotWidthPx: Float,
+    selectedCategory: MailCategory,
+    accentColor: Color,
+    binBounce: Float,
+    binOpen: Float,
+    perItemMagnify: Boolean,
+    inLens: Boolean,
+    onBinPositioned: ((Offset) -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        NavItems.forEachIndexed { index, spec ->
+            val isBin = spec.destination == MailDestination.BIN
+            val selected = hoveredIndex == index
+            val center = slotWidthPx * (index + 0.5f)
+            val lens = if (isScrubbing && perItemMagnify) lensStrength(abs(fingerX - center), slotWidthPx * 1.25f) else 0f
+
+            // Springs that follow the finger closely while scrubbing, then settle softly.
+            val stiffness = if (isScrubbing) 1500f else Spring.StiffnessLow
+            val magnify by animateFloatAsState(
+                targetValue = lens,
+                animationSpec = spring(stiffness = stiffness, dampingRatio = 0.85f),
+                label = "nav_lens_$index"
+            )
+            val reveal by animateFloatAsState(
+                targetValue = if (inLens) 1f else if (isScrubbing && perItemMagnify) lens else if (selected) 1f else 0f,
+                animationSpec = spring(stiffness = stiffness, dampingRatio = 0.9f),
+                label = "nav_reveal_$index"
+            )
+            val tint = if (inLens) Color.White else lerp(TextSecondary, Color.White, maxOf(magnify, if (selected) 1f else 0f))
+            val labelText = if (spec.destination == MailDestination.INBOX && selectedCategory != MailCategory.ALL) {
+                selectedCategory.label
+            } else {
+                spec.label
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .then(
+                        if (isBin && onBinPositioned != null) {
+                            Modifier.onGloballyPositioned { onBinPositioned(it.boundsInRoot().center) }
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                val binExtra = if (isBin) binBounce * 0.35f + binOpen * 0.22f else 0f
+                val iconModifier = Modifier
+                    .size(21.dp)
+                    .graphicsLayer {
+                        val s = 1f + 0.42f * magnify + binExtra
+                        scaleX = s
+                        scaleY = s
+                        if (labelMode == BottomBarLabelMode.HYBRID) {
+                            translationY = -7.dp.toPx() * reveal
+                        }
+                        if (isBin) rotationZ = binBounce * -18f + binOpen * -12f
+                    }
+                val iconTint = if (isBin && binOpen > 0.01f) lerp(tint, Color(0xFFFF6B81), binOpen) else tint
+
+                when (labelMode) {
+                    BottomBarLabelMode.ICON_ONLY -> {
+                        Icon(spec.icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
+                    }
+                    BottomBarLabelMode.TEXT_ONLY -> {
+                        Text(
+                            text = labelText,
+                            color = if (selected || inLens) accentColor else tint,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.graphicsLayer {
+                                val s = 1f + 0.28f * magnify + binExtra * 0.5f
+                                scaleX = s
+                                scaleY = s
+                            }
+                        )
+                    }
+                    BottomBarLabelMode.BOTH -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.graphicsLayer {
+                                val s = 1f + 0.22f * magnify
+                                scaleX = s
+                                scaleY = s
+                            }
+                        ) {
+                            Icon(
+                                spec.icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        if (isBin) {
+                                            val s = 1f + binExtra
+                                            scaleX = s
+                                            scaleY = s
+                                            rotationZ = binBounce * -18f + binOpen * -12f
+                                        }
+                                    }
+                            )
+                            Text(
+                                text = labelText,
+                                color = if (selected || inLens) accentColor else tint,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip
+                            )
+                        }
+                    }
+                    BottomBarLabelMode.HYBRID -> {
+                        Icon(spec.icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
+                        // Always laid out, only faded/moved with graphicsLayer:
+                        // the label never changes the slot's height, so the icon can't jump.
+                        Text(
+                            text = labelText,
+                            color = accentColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 3.dp)
+                                .graphicsLayer {
+                                    alpha = reveal
+                                    translationY = 4.dp.toPx() * (1f - reveal)
+                                    val s = 0.85f + 0.15f * reveal
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                        )
+                    }
+                }
             }
         }
     }

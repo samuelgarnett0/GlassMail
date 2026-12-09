@@ -11,6 +11,6 @@ Clean, optical-refraction glass email client for Android (phones, tablets, and f
 - **Stay signed in**: accounts and all settings are saved; passwords are encrypted with the Android Keystore.
 - **Landing page & full-screen sign-in**: the sign-in checks your login before saving it (Gmail uses an App Password).
 - **Flick through stacks**: flick up on a day stack for the sender's next email, flick down to go back. This only works while the list is standing still.
-- **Bottom bar label modes**: Hybrid, Icons only, Text only, or Icons + text (Settings → Bottom Bar). Hold Inbox, or pull up from it, for categories.
+- **Liquid lens bottom bar**: a glass bubble magnifies the selected tab (default), or switch to the Classic pill. Label modes: Icons + text, Hybrid, Icons only, Text only (Settings → Bottom Bar). Hold Inbox, or pull up from it, for categories.
 - **Real email rendering**: HTML emails render as designed in a sandboxed reader (no JavaScript, links open in your browser).
 - **Sender logos**: looked up from Google's favicon service, the brand's own site icons, then DuckDuckGo, and cached on the device.
