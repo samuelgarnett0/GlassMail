@@ -5,11 +5,15 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.leumas.glassmail.domain.DateSection
+import com.leumas.glassmail.domain.QuickCatchUpEngine
+import com.leumas.glassmail.domain.SectionKind
 import com.leumas.glassmail.data.local.AccountPrefsStore
 import com.leumas.glassmail.data.local.MailCacheManager
 import com.leumas.glassmail.data.remote.HistoricImapSyncEngine
@@ -356,6 +360,26 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleRead(email: EmailMessage) {
         mutateEmail(email.id) { it.copy(isUnread = !it.isUnread) }
+    }
+
+    // ---- Quick glance & date sections ------------------------------------------------------
+
+    /** Important inbox mail for the carousel at the top. */
+    fun quickGlanceEmails(): List<EmailMessage> =
+        QuickCatchUpEngine.pickImportantEmails(
+            emails.filter { it.id !in pendingBinIds },
+            maxItems = themeConfig.quickGlanceCount.coerceIn(3, 12)
+        )
+
+    /** Sections the user opened or closed by hand; everything else follows the default. */
+    private val sectionOverrides = mutableStateMapOf<String, Boolean>()
+
+    fun isSectionExpanded(section: DateSection): Boolean =
+        sectionOverrides[section.key]
+            ?: !(themeConfig.collapseOlderSections && section.kind != SectionKind.DAY)
+
+    fun toggleSection(section: DateSection) {
+        sectionOverrides[section.key] = !isSectionExpanded(section)
     }
 
     fun toggleStar(email: EmailMessage) {

@@ -61,6 +61,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -110,6 +112,10 @@ fun SenderDayStackCard(
     config: GlassThemeConfig,
     accentColor: Color,
     canFlickStack: () -> Boolean,
+    /** A finger went down on the card while the list was still: remember the scroll position. */
+    onFlickGestureStart: () -> Unit = {},
+    /** A flick was recognised after the list had started scrolling with it: put the list back. */
+    onFlickRevertScroll: () -> Unit = {},
     onOpenFullEmail: (EmailMessage) -> Unit,
     onQuickSummary: (EmailMessage) -> Unit,
     onSlightSwipeLeft: (EmailMessage) -> Unit,
@@ -131,6 +137,9 @@ fun SenderDayStackCard(
 
     val latestMessages by rememberUpdatedState(messages)
     val latestCanFlick by rememberUpdatedState(canFlickStack)
+    val latestOnFlickStart by rememberUpdatedState(onFlickGestureStart)
+    val latestOnFlickRevert by rememberUpdatedState(onFlickRevertScroll)
+    var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val hapticsOn by rememberUpdatedState(config.hapticsEnabled)
 
     val resolvedBrand = remember(activeEmail.senderName, activeEmail.senderEmail) {
@@ -245,7 +254,10 @@ fun SenderDayStackCard(
                 cardWidthPx = it.width.coerceAtLeast(1)
                 cardHeightPx = it.height.coerceAtLeast(1)
             }
-            .onGloballyPositioned { boundsInRoot = it.boundsInRoot() }
+            .onGloballyPositioned {
+                boundsInRoot = it.boundsInRoot()
+                cardCoords = it
+            }
     ) {
         val remainingBehind = (messages.size - 1 - safeIndex).coerceIn(0, 2)
         for (layer in remainingBehind downTo 1) {
@@ -356,61 +368,89 @@ fun SenderDayStackCard(
                     borderWidth = if (activeEmail.isUnread || isSpam) 1.1.dp else 0.75.dp
                 )
                 // Vertical flick through the deck.
+                //
+                // Two ways to catch a flick:
+                //  1. Early: the finger is already moving fast when it passes touch slop -> the card takes the
+                //     gesture straight away and follows the finger.
+                //  2. Late: the flick started gently, so the list began scrolling with it. When the finger lifts,
+                //     if it was a short, quick, mostly-vertical flick, we take it back: cancel the list's fling,
+                //     put the list back where it was and flip the card. Long or slow drags stay scrolls.
                 .pointerInput(config.verticalStackFlick, config.flickSensitivity) {
                     if (!config.verticalStackFlick) return@pointerInput
                     val sens = config.flickSensitivity.coerceIn(0f, 1f)
                     val slop = viewConfiguration.touchSlop
-                    // px per ms needed by the time the finger passes touch slop. 0.6 dp/ms (sharp) .. 0.16 dp/ms (light).
-                    val minFlickSpeed = (0.6f - 0.44f * sens).dp.toPx()
-                    val maxFlickMs = (170f + 230f * sens).toLong()
-                    val verticalBias = 1.45f - 0.45f * sens // how much more vertical than sideways it must be
+                    val earlySpeed = (0.6f - 0.36f * sens).dp.toPx() // px/ms at touch slop
+                    val earlyMaxMs = (170f + 200f * sens).toLong()
+                    val verticalBias = 1.4f - 0.4f * sens
                     val commitDistance = (28f - 14f * sens).dp.toPx()
+                    val lateMinDy = 18.dp.toPx()
+                    val lateMaxDy = (130f + 80f * sens).dp.toPx()
+                    val lateMaxMs = (230f + 170f * sens).toLong()
+                    val lateSpeed = (1.5f - 0.85f * sens).dp.toPx() * 1000f // px/s at release
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (latestMessages.size < 2 || !latestCanFlick()) return@awaitEachGesture
+                        latestOnFlickStart()
+                        fun root(p: Offset): Offset = cardCoords?.takeIf { it.isAttached }?.localToRoot(p) ?: p
+                        val downRoot = root(down.position)
                         val tracker = VelocityTracker()
-                        tracker.addPosition(down.uptimeMillis, down.position)
+                        tracker.addPosition(down.uptimeMillis, downRoot)
                         var claimed = false
+                        var passive = false // list is scrolling with the finger; we're only watching
                         var dragY = 0f
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val pos = root(change.position)
+                            tracker.addPosition(change.uptimeMillis, pos)
+                            val total = pos - downRoot
                             if (!change.pressed) {
                                 if (claimed) {
                                     change.consume()
                                     val vy = tracker.calculateVelocity().y
                                     val dir = if (dragY < 0f) 1 else -1
-                                    val strongEnough = abs(dragY) > commitDistance || abs(vy) > 450f
-                                    if (strongEnough) {
+                                    if (abs(dragY) > commitDistance || abs(vy) > 400f) {
                                         dealCard(dir)
                                     } else {
                                         scope.launch { deckOffsetY.animateTo(0f, spring(dampingRatio = 0.6f)) }
                                     }
+                                } else if (passive) {
+                                    val elapsed = change.uptimeMillis - down.uptimeMillis
+                                    val vy = tracker.calculateVelocity().y
+                                    val wantsNext = total.y < 0f
+                                    val hasCard = if (wantsNext) topIndex < latestMessages.lastIndex else topIndex > 0
+                                    val quickFlick = elapsed <= lateMaxMs &&
+                                        abs(total.y) in lateMinDy..lateMaxDy &&
+                                        abs(total.y) > abs(total.x) * verticalBias &&
+                                        abs(vy) >= lateSpeed &&
+                                        (vy < 0f) == wantsNext
+                                    if (hasCard && quickFlick) {
+                                        change.consume() // stops the list's fling
+                                        latestOnFlickRevert()
+                                        dealCard(if (wantsNext) 1 else -1)
+                                    }
                                 }
                                 break
                             }
-                            if (!claimed && change.isConsumed) break // a sideways swipe owns this gesture
-                            val total = change.position - down.position
-                            if (!claimed) {
+                            if (!claimed && change.isConsumed && !passive) break // a sideways swipe owns this gesture
+                            if (!claimed && !passive) {
                                 if (abs(total.x) > slop && abs(total.x) >= abs(total.y)) break
                                 if (abs(total.y) > slop && abs(total.y) > abs(total.x) * verticalBias) {
                                     val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                                    // Average speed since touch-down, or the finger's current speed if it sped up late.
                                     val speed = maxOf(abs(total.y) / elapsed, abs(tracker.calculateVelocity().y) / 1000f)
                                     val wantsNext = total.y < 0f
                                     val hasCard = if (wantsNext) topIndex < latestMessages.lastIndex else topIndex > 0
-                                    if (hasCard && speed >= minFlickSpeed && elapsed < maxFlickMs && latestCanFlick()) {
+                                    if (hasCard && speed >= earlySpeed && elapsed < earlyMaxMs && latestCanFlick()) {
                                         claimed = true
                                     } else {
-                                        break // let the inbox scroll
+                                        passive = true // let the inbox scroll, but keep watching for a quick flick
                                     }
                                 }
                             }
                             if (claimed) {
                                 change.consume()
-                                dragY = total.y
-                                scope.launch { deckOffsetY.snapTo(total.y * 0.55f) }
+                                dragY = change.position.y - down.position.y
+                                scope.launch { deckOffsetY.snapTo(dragY * 0.55f) }
                             }
                         }
                     }

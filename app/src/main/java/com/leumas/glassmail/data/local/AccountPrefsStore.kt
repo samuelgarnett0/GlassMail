@@ -98,6 +98,13 @@ object AccountPrefsStore {
             put("swipeLayout", theme.swipeLayout.name)
             put("verticalStackFlick", theme.verticalStackFlick)
             put("flickSensitivity", theme.flickSensitivity.toDouble())
+            put("quickGlanceEnabled", theme.quickGlanceEnabled)
+            put("quickGlanceCount", theme.quickGlanceCount)
+            put("dateGroupingEnabled", theme.dateGroupingEnabled)
+            put("dailySectionDays", theme.dailySectionDays)
+            put("weeklySectionWeeks", theme.weeklySectionWeeks)
+            put("monthlySectionMonths", theme.monthlySectionMonths)
+            put("collapseOlderSections", theme.collapseOlderSections)
         }
         context.accountDataStore.edit { it[KEY_THEME_JSON] = o.toString() }
     }
@@ -167,7 +174,14 @@ object AccountPrefsStore {
             headerAvatarPosition = o.enumOr("headerAvatarPosition", d.headerAvatarPosition),
             swipeLayout = o.enumOr("swipeLayout", d.swipeLayout),
             verticalStackFlick = o.optBoolean("verticalStackFlick", d.verticalStackFlick),
-            flickSensitivity = o.optDouble("flickSensitivity", d.flickSensitivity.toDouble()).toFloat()
+            flickSensitivity = o.optDouble("flickSensitivity", d.flickSensitivity.toDouble()).toFloat(),
+            quickGlanceEnabled = o.optBoolean("quickGlanceEnabled", d.quickGlanceEnabled),
+            quickGlanceCount = o.optInt("quickGlanceCount", d.quickGlanceCount),
+            dateGroupingEnabled = o.optBoolean("dateGroupingEnabled", d.dateGroupingEnabled),
+            dailySectionDays = o.optInt("dailySectionDays", d.dailySectionDays),
+            weeklySectionWeeks = o.optInt("weeklySectionWeeks", d.weeklySectionWeeks),
+            monthlySectionMonths = o.optInt("monthlySectionMonths", d.monthlySectionMonths),
+            collapseOlderSections = o.optBoolean("collapseOlderSections", d.collapseOlderSections)
         )
     }
 

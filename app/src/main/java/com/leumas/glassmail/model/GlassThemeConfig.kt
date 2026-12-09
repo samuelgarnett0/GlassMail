@@ -109,5 +109,18 @@ data class GlassThemeConfig(
     /** Flick up/down on a stack to flip through it. */
     val verticalStackFlick: Boolean = true,
     /** 0 = needs a sharp flick, 1 = the lightest flick counts. */
-    val flickSensitivity: Float = 0.6f
+    val flickSensitivity: Float = 0.6f,
+    /** Carousel of important emails at the top of the Inbox. */
+    val quickGlanceEnabled: Boolean = true,
+    val quickGlanceCount: Int = 6,
+    /** Collapsible date sections: daily, then weekly, then monthly, then yearly. */
+    val dateGroupingEnabled: Boolean = true,
+    /** Days shown one section per day (Today, Yesterday, Mon 7 Dec, ...). */
+    val dailySectionDays: Int = 7,
+    /** After the daily part, one section per week up to this many weeks back. */
+    val weeklySectionWeeks: Int = 4,
+    /** After the weekly part, one section per month up to this many months back; older mail is grouped by year. */
+    val monthlySectionMonths: Int = 12,
+    /** Weekly, monthly and yearly sections start collapsed. */
+    val collapseOlderSections: Boolean = true
 )

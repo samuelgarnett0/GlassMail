@@ -16,6 +16,9 @@ Clean, optical-refraction glass email client for Android (phones, tablets, and f
 - **Inbox layout**: the header is just your picture (centre or left) and slides away while scrolling down. Search and compose can go beside the bar, float above it, or use a search field at the top or bottom.
 - **Card glow from the logo**: each card glows in the colour sampled from its sender's logo. Spam always glows red, with a warning.
 - **Smarter key info**: pills say what an amount is, such as "Refund £12.50", "Pay £14.50/hr", "Due £120.00" or "£10 off". They also pick up interviews and appointments ("Interview Thu 10am") and due or renewal dates.
+- **Quick glance**: a carousel of the emails that most need you (unread, starred, deliveries, codes, bills) at the top of the Inbox. Can be turned off, and the count adjusted.
+- **Collapsible date sections**: daily for the first week, then weekly, then monthly, then by year. Every step is adjustable, and older sections can start collapsed (Settings → Inbox Layout).
+- **Refracting lens**: on Android 13+ the Liquid lens bends and splits the colour of what's under its rim, and it stretches, squashes and wobbles as it moves.
 - **Bottom bar icon sets**: Outlined, Filled, Rounded, Sharp or Playful.
 - **Liquid lens bottom bar**: a glass bubble magnifies the selected tab (default), or switch to the Classic pill. Label modes: Icons + text, Hybrid, Icons only, Text only (Settings → Bottom Bar). Hold Inbox, or pull up from it, for categories.
 - **Real email rendering**: HTML emails render as designed in a sandboxed reader (no JavaScript, links open in your browser).

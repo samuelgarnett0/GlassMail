@@ -259,7 +259,7 @@ private fun HomeSection(
     SettingsRowTile(
         Icons.Outlined.Dashboard,
         "Inbox Layout",
-        "${config.searchPlacement.label} • Avatar ${config.headerAvatarPosition.label.lowercase()}",
+        "${config.searchPlacement.label} • Quick glance ${if (config.quickGlanceEnabled) "on" else "off"} • Sections",
         accentColor
     ) { open(SettingsSection.LAYOUT) }
     SettingsRowTile(Icons.Outlined.ViewDay, "Bottom Bar", "${config.bottomBarStyle.label} • ${config.bottomBarLabelMode.label} • ${config.navIconSet.label} icons", accentColor) { open(SettingsSection.BOTTOM_BAR) }
@@ -593,6 +593,77 @@ private fun LayoutSection(config: GlassThemeConfig, accentColor: Color, onUpdate
             }
         }
     }
+    GroupingSettings(config, accentColor, onUpdateConfig)
+}
+
+@Composable
+private fun GroupingSettings(config: GlassThemeConfig, accentColor: Color, onUpdateConfig: (GlassThemeConfig) -> Unit) {
+    Spacer(Modifier.height(4.dp))
+    Text("Quick glance", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    GlassPanel(accentColor) {
+        SwitchRow("Show important emails at the top", config.quickGlanceEnabled) {
+            onUpdateConfig(config.copy(quickGlanceEnabled = it))
+        }
+        Text(
+            "A sideways carousel of unread, starred and time-sensitive mail (deliveries, codes, bills, bookings).",
+            color = TextSecondary,
+            fontSize = 12.sp
+        )
+        if (config.quickGlanceEnabled) {
+            Text("Up to ${config.quickGlanceCount} emails", color = TextPrimary, fontSize = 13.sp)
+            Slider(
+                value = config.quickGlanceCount.toFloat(),
+                onValueChange = { onUpdateConfig(config.copy(quickGlanceCount = it.toInt())) },
+                valueRange = 3f..12f,
+                steps = 8
+            )
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+    Text("Date sections", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    GlassPanel(accentColor) {
+        SwitchRow("Group mail into collapsible sections", config.dateGroupingEnabled) {
+            onUpdateConfig(config.copy(dateGroupingEnabled = it))
+        }
+        if (config.dateGroupingEnabled) {
+            val days = config.dailySectionDays
+            val weeks = config.weeklySectionWeeks
+            val months = config.monthlySectionMonths
+            Text(
+                "Daily for $days ${if (days == 1) "day" else "days"}, then weekly up to $weeks ${if (weeks == 1) "week" else "weeks"} back, " +
+                    "then monthly up to $months ${if (months == 1) "month" else "months"} back, then by year.",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+            Text("Daily sections: $days ${if (days == 1) "day" else "days"}", color = TextPrimary, fontSize = 13.sp)
+            Slider(
+                value = days.toFloat(),
+                onValueChange = { onUpdateConfig(config.copy(dailySectionDays = it.toInt())) },
+                valueRange = 1f..14f,
+                steps = 12
+            )
+            Text(if (weeks == 0) "Weekly sections: off" else "Weekly sections: up to $weeks ${if (weeks == 1) "week" else "weeks"} back", color = TextPrimary, fontSize = 13.sp)
+            Slider(
+                value = weeks.toFloat(),
+                onValueChange = { onUpdateConfig(config.copy(weeklySectionWeeks = it.toInt())) },
+                valueRange = 0f..12f,
+                steps = 11
+            )
+            Text(if (months == 0) "Monthly sections: off" else "Monthly sections: up to $months ${if (months == 1) "month" else "months"} back", color = TextPrimary, fontSize = 13.sp)
+            Slider(
+                value = months.toFloat(),
+                onValueChange = { onUpdateConfig(config.copy(monthlySectionMonths = it.toInt())) },
+                valueRange = 0f..36f,
+                steps = 35
+            )
+            SwitchRow("Start older sections collapsed", config.collapseOlderSections) {
+                onUpdateConfig(config.copy(collapseOlderSections = it))
+            }
+            Text("Tap any section header to open or close it.", color = TextSecondary, fontSize = 11.sp)
+        }
+    }
 }
 
 @Composable
@@ -710,7 +781,7 @@ private fun CardsSection(config: GlassThemeConfig, accentColor: Color, onUpdateC
         }
         Text(
             "Flick up on a stack for the next email from that sender, down to go back. " +
-                "Only while the list is standing still — once it's scrolling, flicks scroll.",
+                "A short, quick flick flips the stack; a longer drag scrolls. Only while the list is standing still.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp

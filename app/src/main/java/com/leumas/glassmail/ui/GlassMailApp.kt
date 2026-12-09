@@ -85,6 +85,12 @@ import com.leumas.glassmail.ui.theme.TextSecondary
 import com.leumas.glassmail.viewmodel.AppScreen
 import com.leumas.glassmail.viewmodel.MailViewModel
 import kotlinx.coroutines.delay
+import androidx.compose.ui.layout.layout
+import com.leumas.glassmail.domain.DateSection
+import com.leumas.glassmail.domain.DateSectioner
+import com.leumas.glassmail.ui.components.DateSectionHeader
+import com.leumas.glassmail.ui.components.QuickGlanceCarousel
+import java.time.LocalDate
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -323,6 +329,33 @@ private fun InboxScreen(vm: MailViewModel) {
             .toList()
     }
 
+    // Date sections: daily, then weekly, monthly, yearly (Settings -> Inbox Layout).
+    val today = LocalDate.now()
+    val sectioner = remember(today, config.dailySectionDays, config.weeklySectionWeeks, config.monthlySectionMonths) {
+        DateSectioner(today, config.dailySectionDays, config.weeklySectionWeeks, config.monthlySectionMonths)
+    }
+    val sections: List<Pair<DateSection?, List<Pair<String, List<EmailMessage>>>>> =
+        remember(groupedStacks, sectioner, config.dateGroupingEnabled) {
+            if (!config.dateGroupingEnabled) {
+                listOf(null to groupedStacks)
+            } else {
+                groupedStacks
+                    .groupBy { (_, stack) -> sectioner.sectionFor(stack.first().timestamp.toLocalDate()) }
+                    .map { (section, stacks) -> section to stacks }
+            }
+        }
+    val glanceEmails = if (
+        config.quickGlanceEnabled &&
+        vm.currentDestination == MailDestination.INBOX &&
+        vm.searchQuery.isBlank()
+    ) {
+        vm.quickGlanceEmails()
+    } else {
+        emptyList()
+    }
+    // Where the list was when a finger went down, so a flick that the list briefly scrolled with can be undone.
+    var flickAnchor by remember { mutableStateOf(0 to 0) }
+
     val openCompose = {
         vm.replyTargetEmail = null
         vm.showComposeSheet = true
@@ -413,7 +446,7 @@ private fun InboxScreen(vm: MailViewModel) {
                 onRefresh = { vm.refreshActiveAccount() },
                 indicatorTopPadding = headerHeightDp
             ) {
-                if (groupedStacks.isEmpty()) {
+                if (groupedStacks.isEmpty() && glanceEmails.isEmpty()) {
                     Box(Modifier.padding(top = headerHeightDp)) { InboxEmptyState(vm, accentColor) }
                 } else {
                     LazyColumn(
@@ -422,24 +455,68 @@ private fun InboxScreen(vm: MailViewModel) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(
-                            items = groupedStacks,
-                            key = { (key, _) -> key }
-                        ) { (_, stack) ->
-                            SenderDayStackCard(
-                                messages = stack,
-                                config = config,
-                                accentColor = accentColor,
-                                canFlickStack = { !listState.isScrollInProgress },
-                                onOpenFullEmail = { vm.openFullEmail(it) },
-                                onQuickSummary = { vm.openQuickSummary(it) },
-                                onSlightSwipeLeft = { vm.toggleStar(it) },
-                                onThrowToBin = { vm.throwToBin(it) },
-                                onSlightSwipeRight = { vm.toggleRead(it) },
-                                onFullSwipeRight = { vm.archiveEmail(it) },
-                                onToggleStar = { vm.toggleStar(it) },
-                                modifier = Modifier.animateItem()
-                            )
+                        if (glanceEmails.isNotEmpty()) {
+                            item(key = "quick_glance") {
+                                QuickGlanceCarousel(
+                                    emails = glanceEmails,
+                                    config = config,
+                                    accentColor = accentColor,
+                                    onOpen = { vm.openFullEmail(it) },
+                                    onSummary = { vm.openQuickSummary(it) },
+                                    // Full-bleed: undo the list's side padding so it scrolls edge to edge.
+                                    modifier = Modifier.layout { measurable, constraints ->
+                                        val extra = 28.dp.roundToPx()
+                                        val p = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra, minWidth = constraints.maxWidth + extra))
+                                        layout(constraints.maxWidth, p.height) { p.place(-extra / 2, 0) }
+                                    }
+                                )
+                            }
+                        }
+                        sections.forEach { (section, stacks) ->
+                            val expanded = section == null || vm.isSectionExpanded(section)
+                            if (section != null) {
+                                item(key = "section_${section.key}") {
+                                    DateSectionHeader(
+                                        section = section,
+                                        expanded = expanded,
+                                        count = stacks.sumOf { it.second.size },
+                                        unread = stacks.sumOf { (_, s) -> s.count { it.isUnread } },
+                                        senderPreview = stacks.map { it.second.first().senderName }.distinct().let { names ->
+                                            names.take(3).joinToString(", ") + if (names.size > 3) " +${names.size - 3}" else ""
+                                        },
+                                        accentColor = accentColor,
+                                        onToggle = { vm.toggleSection(section) },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                            if (expanded) {
+                                items(
+                                    items = stacks,
+                                    key = { (key, _) -> key }
+                                ) { (_, stack) ->
+                                    SenderDayStackCard(
+                                        messages = stack,
+                                        config = config,
+                                        accentColor = accentColor,
+                                        canFlickStack = { !listState.isScrollInProgress },
+                                        onFlickGestureStart = {
+                                            flickAnchor = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                                        },
+                                        onFlickRevertScroll = {
+                                            scope.launch { listState.animateScrollToItem(flickAnchor.first, flickAnchor.second) }
+                                        },
+                                        onOpenFullEmail = { vm.openFullEmail(it) },
+                                        onQuickSummary = { vm.openQuickSummary(it) },
+                                        onSlightSwipeLeft = { vm.toggleStar(it) },
+                                        onThrowToBin = { vm.throwToBin(it) },
+                                        onSlightSwipeRight = { vm.toggleRead(it) },
+                                        onFullSwipeRight = { vm.archiveEmail(it) },
+                                        onToggleStar = { vm.toggleStar(it) },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
                         }
                         item {
                             Spacer(Modifier.height(72.dp))
