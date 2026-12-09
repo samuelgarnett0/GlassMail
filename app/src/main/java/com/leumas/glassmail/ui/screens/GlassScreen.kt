@@ -31,22 +31,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leumas.glassmail.model.AppBackgroundPreset
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import com.leumas.glassmail.ui.theme.TextPrimary
 
-fun backdropBrush(preset: AppBackgroundPreset): Brush = when (preset) {
-    AppBackgroundPreset.OBSIDIAN_FLOW -> Brush.verticalGradient(
-        listOf(Color(0xFF07111B), Color(0xFF0B1826), Color(0xFF050A10))
-    )
-    AppBackgroundPreset.DEEP_OCEAN -> Brush.verticalGradient(
-        listOf(Color(0xFF041824), Color(0xFF08283B), Color(0xFF040D14))
-    )
-    AppBackgroundPreset.AMBER_DUSK -> Brush.verticalGradient(
-        listOf(Color(0xFF1A130C), Color(0xFF141822), Color(0xFF070A0F))
-    )
-    AppBackgroundPreset.PURE_VOID -> Brush.verticalGradient(
-        listOf(Color(0xFF030508), Color(0xFF06090F), Color(0xFF020305))
-    )
-}
+/** The current theme's background (day, night, or the blend between them). */
+@Composable
+fun backdropBrush(@Suppress("UNUSED_PARAMETER") preset: AppBackgroundPreset): Brush = LocalGlassPalette.current.backdrop
 
 /** Full-bleed app background with a soft accent glow, used behind every full-screen page. */
 @Composable
@@ -56,6 +46,7 @@ fun GlassBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val glowAlpha = 0.16f - 0.06f * LocalGlassPalette.current.daylight
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -63,7 +54,7 @@ fun GlassBackdrop(
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(accentColor.copy(alpha = 0.16f), Color.Transparent),
+                        listOf(accentColor.copy(alpha = glowAlpha), Color.Transparent),
                         center = Offset(size.width * 0.85f, size.height * 0.08f),
                         radius = size.width * 0.9f
                     ),

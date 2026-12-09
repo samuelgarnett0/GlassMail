@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import com.leumas.glassmail.domain.EmailInfoExtractor
 import com.leumas.glassmail.domain.SenderBrandResolver
 import com.leumas.glassmail.model.EmailMessage
@@ -55,7 +56,7 @@ fun QuickSummarySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C1620)
+        containerColor = LocalGlassPalette.current.sheet
     ) {
         Column(
             modifier = Modifier
@@ -72,7 +73,7 @@ fun QuickSummarySheet(
             )
             Text(
                 text = email.subject,
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )

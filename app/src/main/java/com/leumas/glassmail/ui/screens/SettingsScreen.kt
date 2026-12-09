@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import com.leumas.glassmail.model.AppBackgroundPreset
 import com.leumas.glassmail.model.BottomBarLabelMode
 import com.leumas.glassmail.model.BottomBarStyle
@@ -79,6 +80,22 @@ import com.leumas.glassmail.model.GlassStyleMode
 import com.leumas.glassmail.model.GlassThemeConfig
 import com.leumas.glassmail.model.ImageAutoDownloadThreshold
 import com.leumas.glassmail.model.SyncStorageConfig
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.ui.graphics.Brush
+import com.leumas.glassmail.model.AppearanceMode
+import com.leumas.glassmail.model.HeaderAvatarPosition
+import com.leumas.glassmail.model.MailDestination
+import com.leumas.glassmail.model.NavIconSet
+import com.leumas.glassmail.model.SearchPlacement
+import com.leumas.glassmail.model.SwipeLayout
+import com.leumas.glassmail.ui.components.navIconFor
+import com.leumas.glassmail.ui.theme.GlassPalette
 import com.leumas.glassmail.ui.components.AccountAvatar
 import com.leumas.glassmail.ui.components.opticalGlass
 import com.leumas.glassmail.ui.theme.TextPrimary
@@ -87,9 +104,11 @@ import com.leumas.glassmail.ui.theme.TextSecondary
 enum class SettingsSection(val title: String) {
     HOME("Settings"),
     ACCOUNTS("Accounts"),
+    APPEARANCE("Look & Colours"),
+    LAYOUT("Inbox Layout"),
     BOTTOM_BAR("Bottom Bar"),
-    CARDS("Cards"),
-    GLASS("Glass & Backgrounds"),
+    CARDS("Cards & Gestures"),
+    GLASS("Glass"),
     SYNC("Sync & Storage"),
     NOTIFICATIONS("Notifications"),
     HAPTICS_SOUND("Haptics & Sounds")
@@ -152,6 +171,8 @@ fun SettingsScreen(
                     SettingsSection.ACCOUNTS -> AccountsSection(
                         accounts, activeAccountId, accentColor, onSwitchAccount, onSignOut, onSetAccountPhoto, onAddAccount
                     )
+                    SettingsSection.APPEARANCE -> AppearanceSection(config, accentColor, onUpdateConfig)
+                    SettingsSection.LAYOUT -> LayoutSection(config, accentColor, onUpdateConfig)
                     SettingsSection.BOTTOM_BAR -> BottomBarSection(config, accentColor, onUpdateConfig)
                     SettingsSection.CARDS -> CardsSection(config, accentColor, onUpdateConfig)
                     SettingsSection.GLASS -> GlassSection(config, accentColor, onUpdateConfig)
@@ -229,12 +250,24 @@ private fun HomeSection(
         Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = TextSecondary)
     }
 
-    SettingsRowTile(Icons.Outlined.ViewDay, "Bottom Bar", "${config.bottomBarStyle.label} • ${config.bottomBarLabelMode.label}", accentColor) { open(SettingsSection.BOTTOM_BAR) }
-    SettingsRowTile(Icons.Outlined.Layers, "Cards", "Corner radius ${config.cardCornerRadiusDp}dp • Swipe thresholds", accentColor) { open(SettingsSection.CARDS) }
+    SettingsRowTile(
+        Icons.Outlined.Palette,
+        "Look & Colours",
+        "${config.appearanceMode.label} • ${config.backgroundPreset.label}",
+        accentColor
+    ) { open(SettingsSection.APPEARANCE) }
+    SettingsRowTile(
+        Icons.Outlined.Dashboard,
+        "Inbox Layout",
+        "${config.searchPlacement.label} • Avatar ${config.headerAvatarPosition.label.lowercase()}",
+        accentColor
+    ) { open(SettingsSection.LAYOUT) }
+    SettingsRowTile(Icons.Outlined.ViewDay, "Bottom Bar", "${config.bottomBarStyle.label} • ${config.bottomBarLabelMode.label} • ${config.navIconSet.label} icons", accentColor) { open(SettingsSection.BOTTOM_BAR) }
+    SettingsRowTile(Icons.Outlined.Layers, "Cards & Gestures", "${config.swipeLayout.label} • Flick ${if (config.verticalStackFlick) "on" else "off"}", accentColor) { open(SettingsSection.CARDS) }
     SettingsRowTile(
         Icons.Outlined.AutoAwesome,
-        "Glass & Backgrounds",
-        "${config.styleMode.label} • ${config.backgroundPreset.label}",
+        "Glass",
+        "${config.styleMode.label} • Glow ${(config.cardGlowIntensity * 100).toInt()}%",
         accentColor
     ) { open(SettingsSection.GLASS) }
     SettingsRowTile(
@@ -380,6 +413,20 @@ private fun BottomBarSection(config: GlassThemeConfig, accentColor: Color, onUpd
         }
     }
     Spacer(Modifier.height(4.dp))
+    Text("Icons", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    NavIconSet.entries.forEach { set ->
+        val selected = config.navIconSet == set
+        OptionCard(selected, accentColor, onClick = { onUpdateConfig(config.copy(navIconSet = set)) }) {
+            Text(set.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(90.dp))
+            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                MailDestination.entries.forEach { d ->
+                    Icon(navIconFor(d, set), contentDescription = null, tint = if (selected) accentColor else TextSecondary, modifier = Modifier.size(22.dp))
+                }
+            }
+            RadioDot(selected, accentColor)
+        }
+    }
+    Spacer(Modifier.height(4.dp))
     Text("Labels", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     Text(
         "How the bar labels Inbox, Sent, Spam and Bin.",
@@ -411,7 +458,7 @@ private fun BottomBarSection(config: GlassThemeConfig, accentColor: Color, onUpd
                 }
                 RadioDot(selected, accentColor)
             }
-            LabelModePreview(mode, accentColor)
+            LabelModePreview(mode, config.navIconSet, accentColor)
         }
     }
     GlassPanel(accentColor) {
@@ -424,6 +471,154 @@ private fun BottomBarSection(config: GlassThemeConfig, accentColor: Color, onUpd
             lineHeight = 17.sp
         )
     }
+}
+
+private val AccentChoices = listOf(
+    0xFF4FD1FFL, 0xFF5B8CFFL, 0xFFB794F6L, 0xFFFF7B9CL, 0xFFFF8A4CL,
+    0xFFE5B869L, 0xFF7CF5B8L, 0xFF2FBF71L, 0xFF9AA5B1L
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceSection(config: GlassThemeConfig, accentColor: Color, onUpdateConfig: (GlassThemeConfig) -> Unit) {
+    Text("Day & night", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    AppearanceMode.entries.forEach { mode ->
+        val selected = config.appearanceMode == mode
+        OptionCard(selected, accentColor, onClick = { onUpdateConfig(config.copy(appearanceMode = mode)) }) {
+            Icon(
+                when (mode) {
+                    AppearanceMode.AUTO_SUN -> Icons.Outlined.WbTwilight
+                    AppearanceMode.DAY -> Icons.Outlined.LightMode
+                    AppearanceMode.NIGHT -> Icons.Outlined.DarkMode
+                    AppearanceMode.SYSTEM -> Icons.Outlined.PhoneAndroid
+                },
+                contentDescription = null,
+                tint = if (selected) accentColor else TextSecondary
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(mode.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(mode.description, color = TextSecondary, fontSize = 12.sp)
+            }
+            RadioDot(selected, accentColor)
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+    Text("Colour theme", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text("Each theme has a day and a night look. Your accent colour sits on top.", color = TextSecondary, fontSize = 12.sp)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        maxItemsInEachRow = 4,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        AppBackgroundPreset.entries.forEach { preset ->
+            val selected = config.backgroundPreset == preset
+            val day = remember(preset) { GlassPalette.resolve(config.copy(backgroundPreset = preset), 1f).backdropColors }
+            val night = remember(preset) { GlassPalette.resolve(config.copy(backgroundPreset = preset), 0f).backdropColors }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(74.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onUpdateConfig(config.copy(backgroundPreset = preset)) }
+                    .padding(vertical = 4.dp)
+            ) {
+                // Split swatch: day on the left, night on the right.
+                Row(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .border(if (selected) 3.dp else 1.dp, if (selected) accentColor else TextSecondary.copy(alpha = 0.4f), CircleShape)
+                ) {
+                    Box(Modifier.weight(1f).fillMaxSize().background(Brush.verticalGradient(day)))
+                    Box(Modifier.weight(1f).fillMaxSize().background(Brush.verticalGradient(night)))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    preset.label,
+                    color = if (selected) accentColor else TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+    Text("Accent", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AccentChoices.forEach { hex ->
+            val selected = config.accentColorHex == hex
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(hex))
+                    .border(if (selected) 3.dp else 0.dp, TextPrimary, CircleShape)
+                    .clickable { onUpdateConfig(config.copy(accentColorHex = hex)) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LayoutSection(config: GlassThemeConfig, accentColor: Color, onUpdateConfig: (GlassThemeConfig) -> Unit) {
+    Text("Search & compose", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    SearchPlacement.entries.forEach { p ->
+        val selected = config.searchPlacement == p
+        OptionCard(selected, accentColor, onClick = { onUpdateConfig(config.copy(searchPlacement = p)) }) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(p.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(p.description, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+            RadioDot(selected, accentColor)
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text("Your picture", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text("Sits at the top of the inbox; slides away as you scroll down and back when you scroll up.", color = TextSecondary, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HeaderAvatarPosition.entries.forEach { pos ->
+            val selected = config.headerAvatarPosition == pos
+            OptionCard(
+                selected,
+                accentColor,
+                onClick = { onUpdateConfig(config.copy(headerAvatarPosition = pos)) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(pos.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                RadioDot(selected, accentColor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionCard(
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier
+            .opticalGlass(
+                shape = RoundedCornerShape(20.dp),
+                baseColor = if (selected) Color(0xFF15293C) else Color(0xFF111E2B),
+                glassOpacity = 0.9f,
+                refractionEnabled = true,
+                glowIntensity = if (selected) 0.4f else 0.12f,
+                isHighlighted = selected,
+                accentColor = accentColor
+            )
+            .clickable { onClick() }
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
 }
 
 @Composable
@@ -440,20 +635,20 @@ private fun RadioDot(selected: Boolean, accentColor: Color) {
 }
 
 @Composable
-private fun LabelModePreview(mode: BottomBarLabelMode, accentColor: Color) {
-    val items = listOf(Icons.Outlined.Inbox to "Inbox", Icons.Outlined.Drafts to "Sent", Icons.Outlined.Report to "Spam", Icons.Outlined.Delete to "Bin")
+private fun LabelModePreview(mode: BottomBarLabelMode, iconSet: NavIconSet, accentColor: Color) {
+    val items = MailDestination.entries.map { navIconFor(it, iconSet) to it.label }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF0A131C))
+            .background(LocalGlassPalette.current.surface(Color(0xFF0A131C)))
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { i, (icon, label) ->
             val on = i == 0
-            val tint = if (on) Color.White else TextSecondary
+            val tint = if (on) TextPrimary else TextSecondary
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.height(36.dp),
@@ -498,15 +693,46 @@ private fun CardsSection(config: GlassThemeConfig, accentColor: Color, onUpdateC
             valueRange = 0.42f..0.8f
         )
     }
+    Text("Sideways swipe", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    SwipeLayout.entries.forEach { layout ->
+        val selected = config.swipeLayout == layout
+        OptionCard(selected, accentColor, onClick = { onUpdateConfig(config.copy(swipeLayout = layout)) }) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(layout.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(layout.description, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+            RadioDot(selected, accentColor)
+        }
+    }
     GlassPanel(accentColor) {
-        Text("Day stacks", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        SwitchRow("Flick up / down through stacks", config.verticalStackFlick) {
+            onUpdateConfig(config.copy(verticalStackFlick = it))
+        }
         Text(
-            "Flick up on a stack to see the next email from that sender, flick down to go back. " +
-                "Flicks only flip cards while the list is standing still — once it's scrolling, keep flicking to scroll.",
+            "Flick up on a stack for the next email from that sender, down to go back. " +
+                "Only while the list is standing still — once it's scrolling, flicks scroll.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
         )
+        if (config.verticalStackFlick) {
+            val s = config.flickSensitivity
+            Text(
+                "Flick sensitivity: ${when { s < 0.34f -> "Firm"; s < 0.67f -> "Balanced"; else -> "Light" }}",
+                color = TextPrimary,
+                fontSize = 13.sp
+            )
+            Slider(
+                value = s,
+                onValueChange = { onUpdateConfig(config.copy(flickSensitivity = it)) },
+                valueRange = 0f..1f
+            )
+            Text(
+                "Lighter = a gentler flick flips the stack. Firmer = fewer accidental flips while scrolling.",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+        }
     }
 }
 
@@ -537,16 +763,6 @@ private fun GlassSection(config: GlassThemeConfig, accentColor: Color, onUpdateC
                 )
             }
         }
-        Text("App background", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppBackgroundPreset.entries.forEach { preset ->
-                FilterChip(
-                    selected = config.backgroundPreset == preset,
-                    onClick = { onUpdateConfig(config.copy(backgroundPreset = preset)) },
-                    label = { Text(preset.label, fontSize = 12.sp) }
-                )
-            }
-        }
         SwitchRow("Soft glow", config.softGlowEnabled) { onUpdateConfig(config.copy(softGlowEnabled = it)) }
         Text("Card glow amount: ${(config.cardGlowIntensity * 100).toInt()}%", color = TextSecondary, fontSize = 12.sp)
         Slider(
@@ -555,20 +771,6 @@ private fun GlassSection(config: GlassThemeConfig, accentColor: Color, onUpdateC
             onValueChange = { onUpdateConfig(config.copy(cardGlowIntensity = it)) },
             valueRange = 0f..0.75f
         )
-        Text("Accent tint", color = TextPrimary, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(0xFF4FD1FFL, 0xFFE5B869L, 0xFF7CF5B8L, 0xFFB794F6L, 0xFFFF7B9CL).forEach { hex ->
-                val selected = config.accentColorHex == hex
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(hex))
-                        .border(if (selected) 3.dp else 0.dp, Color.White, CircleShape)
-                        .clickable { onUpdateConfig(config.copy(accentColorHex = hex)) }
-                )
-            }
-        }
     }
 }
 

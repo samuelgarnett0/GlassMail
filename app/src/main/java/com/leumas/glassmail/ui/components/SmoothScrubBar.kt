@@ -33,13 +33,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Report
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.sharp.Send
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.GppMaybe
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.Report
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.sharp.Delete
+import androidx.compose.material.icons.sharp.Inbox
+import androidx.compose.material.icons.sharp.Report
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,11 +86,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.model.BottomBarLabelMode
 import com.leumas.glassmail.model.BottomBarStyle
 import com.leumas.glassmail.model.GlassThemeConfig
 import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
+import com.leumas.glassmail.model.NavIconSet
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import com.leumas.glassmail.ui.theme.TextSecondary
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -88,16 +106,49 @@ private data class CategoryPillSpec(
 
 private data class NavSpec(
     val destination: MailDestination,
-    val label: String,
-    val icon: ImageVector
+    val label: String
 )
 
 private val NavItems = listOf(
-    NavSpec(MailDestination.INBOX, "Inbox", Icons.Outlined.Inbox),
-    NavSpec(MailDestination.DRAFTS_SENT, "Sent", Icons.Outlined.Drafts),
-    NavSpec(MailDestination.SPAM, "Spam", Icons.Outlined.Report),
-    NavSpec(MailDestination.BIN, "Bin", Icons.Outlined.Delete)
+    NavSpec(MailDestination.INBOX, "Inbox"),
+    NavSpec(MailDestination.DRAFTS_SENT, "Sent"),
+    NavSpec(MailDestination.SPAM, "Spam"),
+    NavSpec(MailDestination.BIN, "Bin")
 )
+
+/** The bottom bar icon for [destination] in the chosen icon family. */
+fun navIconFor(destination: MailDestination, set: NavIconSet): ImageVector = when (set) {
+    NavIconSet.OUTLINED -> when (destination) {
+        MailDestination.INBOX -> Icons.Outlined.Inbox
+        MailDestination.DRAFTS_SENT -> Icons.AutoMirrored.Outlined.Send
+        MailDestination.SPAM -> Icons.Outlined.Report
+        MailDestination.BIN -> Icons.Outlined.Delete
+    }
+    NavIconSet.FILLED -> when (destination) {
+        MailDestination.INBOX -> Icons.Filled.Inbox
+        MailDestination.DRAFTS_SENT -> Icons.AutoMirrored.Filled.Send
+        MailDestination.SPAM -> Icons.Filled.Report
+        MailDestination.BIN -> Icons.Filled.Delete
+    }
+    NavIconSet.ROUNDED -> when (destination) {
+        MailDestination.INBOX -> Icons.Rounded.Inbox
+        MailDestination.DRAFTS_SENT -> Icons.AutoMirrored.Rounded.Send
+        MailDestination.SPAM -> Icons.Rounded.Report
+        MailDestination.BIN -> Icons.Rounded.Delete
+    }
+    NavIconSet.SHARP -> when (destination) {
+        MailDestination.INBOX -> Icons.Sharp.Inbox
+        MailDestination.DRAFTS_SENT -> Icons.AutoMirrored.Sharp.Send
+        MailDestination.SPAM -> Icons.Sharp.Report
+        MailDestination.BIN -> Icons.Sharp.Delete
+    }
+    NavIconSet.PLAYFUL -> when (destination) {
+        MailDestination.INBOX -> Icons.Rounded.Mail
+        MailDestination.DRAFTS_SENT -> Icons.Rounded.RocketLaunch
+        MailDestination.SPAM -> Icons.Rounded.GppMaybe
+        MailDestination.BIN -> Icons.Rounded.DeleteSweep
+    }
+}
 
 private val CategoryItems = listOf(
     CategoryPillSpec(MailCategory.PRIMARY, "Primary", Icons.Outlined.Inbox),
@@ -135,8 +186,11 @@ fun SmoothScrubBar(
     onSelectDestination: (MailDestination) -> Unit,
     onSelectCategory: (MailCategory) -> Unit,
     onBinPositioned: (Offset) -> Unit,
-    onComposeClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Round button shown to the right of the bar (search or compose, per settings). */
+    trailingButton: (@Composable () -> Unit)? = null,
+    /** Content stacked just above the bar (e.g. the bottom search field). */
+    aboveBar: (@Composable () -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -233,6 +287,10 @@ fun SmoothScrubBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.Start
     ) {
+        aboveBar?.let {
+            Box(Modifier.padding(bottom = 10.dp)) { it() }
+        }
+
         AnimatedVisibility(
             visible = categoryOpen,
             enter = fadeIn() + scaleIn(initialScale = 0.92f) + slideInVertically { it / 3 },
@@ -332,7 +390,7 @@ fun SmoothScrubBar(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = spec.shortLabel,
-                                color = if (lit) Color.White else TextSecondary,
+                                color = if (lit) TextPrimary else TextSecondary,
                                 fontSize = 10.sp,
                                 fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
@@ -509,6 +567,7 @@ fun SmoothScrubBar(
 
                     NavItemsRow(
                         labelMode = labelMode,
+                        iconSet = config.navIconSet,
                         hoveredIndex = hoveredIndex,
                         isScrubbing = isScrubbing,
                         fingerX = fingerX,
@@ -534,6 +593,7 @@ fun SmoothScrubBar(
                 ) {
                     NavItemsRow(
                         labelMode = labelMode,
+                        iconSet = config.navIconSet,
                         hoveredIndex = hoveredIndex,
                         isScrubbing = isScrubbing,
                         fingerX = fingerX,
@@ -551,25 +611,7 @@ fun SmoothScrubBar(
             }
             }
 
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .shadow(
-                        elevation = (10 * glowAlpha).dp,
-                        shape = CircleShape,
-                        spotColor = accentColor.copy(alpha = 0.45f)
-                    )
-                    .background(accentColor, CircleShape)
-                    .clickable { onComposeClick() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Compose",
-                    tint = Color(0xFF04131D),
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            trailingButton?.invoke()
         }
     }
 }
@@ -578,6 +620,7 @@ fun SmoothScrubBar(
 @Composable
 private fun NavItemsRow(
     labelMode: BottomBarLabelMode,
+    iconSet: NavIconSet,
     hoveredIndex: Int,
     isScrubbing: Boolean,
     fingerX: Float,
@@ -593,6 +636,7 @@ private fun NavItemsRow(
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         NavItems.forEachIndexed { index, spec ->
+            val icon = navIconFor(spec.destination, iconSet)
             val isBin = spec.destination == MailDestination.BIN
             val selected = hoveredIndex == index
             val center = slotWidthPx * (index + 0.5f)
@@ -610,7 +654,7 @@ private fun NavItemsRow(
                 animationSpec = spring(stiffness = stiffness, dampingRatio = 0.9f),
                 label = "nav_reveal_$index"
             )
-            val tint = if (inLens) Color.White else lerp(TextSecondary, Color.White, maxOf(magnify, if (selected) 1f else 0f))
+            val tint = if (inLens) TextPrimary else lerp(TextSecondary, TextPrimary, maxOf(magnify, if (selected) 1f else 0f))
             val labelText = if (spec.destination == MailDestination.INBOX && selectedCategory != MailCategory.ALL) {
                 selectedCategory.label
             } else {
@@ -646,7 +690,7 @@ private fun NavItemsRow(
 
                 when (labelMode) {
                     BottomBarLabelMode.ICON_ONLY -> {
-                        Icon(spec.icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
+                        Icon(icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
                     }
                     BottomBarLabelMode.TEXT_ONLY -> {
                         Text(
@@ -674,7 +718,7 @@ private fun NavItemsRow(
                             }
                         ) {
                             Icon(
-                                spec.icon,
+                                icon,
                                 contentDescription = null,
                                 tint = iconTint,
                                 modifier = Modifier
@@ -700,7 +744,7 @@ private fun NavItemsRow(
                         }
                     }
                     BottomBarLabelMode.HYBRID -> {
-                        Icon(spec.icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
+                        Icon(icon, contentDescription = spec.label, tint = iconTint, modifier = iconModifier)
                         // Always laid out, only faded/moved with graphicsLayer:
                         // the label never changes the slot's height, so the icon can't jump.
                         Text(

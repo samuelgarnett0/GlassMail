@@ -30,7 +30,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Icon
@@ -47,10 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -68,12 +75,18 @@ import com.leumas.glassmail.domain.SenderBrandResolver
 import com.leumas.glassmail.model.EmailMessage
 import com.leumas.glassmail.model.GlassStyleMode
 import com.leumas.glassmail.model.GlassThemeConfig
+import com.leumas.glassmail.model.MailDestination
+import com.leumas.glassmail.model.SwipeLayout
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
+import com.leumas.glassmail.ui.theme.ScamRed
 import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private enum class SwipeStage { NONE, BROWSE, QUICK, FULL }
 
 /**
  * One sender's emails for one day, shown as a physical deck of glass cards.
@@ -82,7 +95,13 @@ import kotlin.math.roundToInt
  *    A flick is only claimed when the list is standing still ([canFlickStack]), it is quick, and there is
  *    a card in that direction. Anything else (slow drags, flicks on the first card downwards, flicks while
  *    the list is still gliding) scrolls the inbox as normal.
- *  - Swipe sideways: slight = star / read, full = archive / crumple into the Bin.
+ *    How easily a flick counts is set by [GlassThemeConfig.flickSensitivity]; it can be turned off.
+ *  - Swipe sideways, per [GlassThemeConfig.swipeLayout]:
+ *      TWO_STAGE        slight = star / read, full = archive / crumple into the Bin
+ *      THREE_STAGE      tiny = next / previous card, medium = star / read, full = archive / Bin
+ *      BROWSE_AND_FULL  short = next / previous card, full = archive / Bin
+ *    Pulling left goes to the next card (it slides away like a dealt card), pulling right goes back.
+ *  - The card glows in the colour of the sender's logo; mail in Spam glows red, whatever the theme.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -114,12 +133,24 @@ fun SenderDayStackCard(
     val latestCanFlick by rememberUpdatedState(canFlickStack)
     val hapticsOn by rememberUpdatedState(config.hapticsEnabled)
 
-    val brand = remember(activeEmail.senderName, activeEmail.senderEmail) {
+    val resolvedBrand = remember(activeEmail.senderName, activeEmail.senderEmail) {
         SenderBrandResolver.resolve(activeEmail.senderName, activeEmail.senderEmail)
     }
     val logoUrl = rememberSenderLogo(activeEmail.senderEmail)
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
     val showLogo = logoUrl != null && !logoFailed
+    val logoAccent = rememberLogoAccent(if (showLogo) logoUrl else null)
+    val isSpam = activeEmail.destination == MailDestination.SPAM
+    val brandColor = when {
+        isSpam -> ScamRed
+        logoAccent != null -> logoAccent
+        else -> resolvedBrand.brandColor
+    }
+    // Pale brand colours (mint, sky blue) disappear on light glass: deepen them by day.
+    val daylight = LocalGlassPalette.current.daylight
+    val brand = resolvedBrand.copy(
+        brandColor = if (isSpam) brandColor else lerp(brandColor, Color.Black, 0.4f * daylight * brandColor.luminance())
+    )
 
     val keyPills = remember(activeEmail.id, activeEmail.subject, activeEmail.body) {
         EmailInfoExtractor.extractPills(activeEmail.subject, activeEmail.body)
@@ -133,20 +164,45 @@ fun SenderDayStackCard(
     var lastHapticStage by remember { mutableIntStateOf(0) }
 
     val cardRadius = config.cardCornerRadiusDp.dp
-    val glowStrength = if (config.softGlowEnabled) config.cardGlowIntensity.coerceIn(0f, 0.75f) else 0f
+    val userGlow = if (config.softGlowEnabled) config.cardGlowIntensity.coerceIn(0f, 0.75f) else 0f
+    // Spam always glows, and harder, so scams stand out even with glow turned down.
+    val glowStrength = if (isSpam) maxOf(userGlow, 0.5f) else userGlow
     val baseGlassColor = when (config.styleMode) {
         GlassStyleMode.LIQUID_GLASS -> Color(0xFF0E1B27)
         GlassStyleMode.FROSTED -> Color(0xFF132230)
         GlassStyleMode.SOLID -> Color(0xFF0C151E)
     }
 
+    var isDealing by remember { mutableStateOf(false) }
+    val layout = config.swipeLayout
+    val browseAt = when (layout) {
+        SwipeLayout.TWO_STAGE -> Float.MAX_VALUE
+        SwipeLayout.THREE_STAGE -> 0.1f
+        SwipeLayout.BROWSE_AND_FULL -> 0.12f
+    }
+    val quickAt = when (layout) {
+        SwipeLayout.TWO_STAGE -> config.slightSwipeThresholdFraction
+        SwipeLayout.THREE_STAGE -> maxOf(config.slightSwipeThresholdFraction, 0.3f)
+        SwipeLayout.BROWSE_AND_FULL -> Float.MAX_VALUE
+    }
+    val fullAt = when (layout) {
+        SwipeLayout.THREE_STAGE -> maxOf(config.fullSwipeThresholdFraction, quickAt + 0.2f).coerceAtMost(0.8f)
+        else -> config.fullSwipeThresholdFraction
+    }
+
+    fun stageFor(ratio: Float): SwipeStage {
+        val a = abs(ratio)
+        return when {
+            a >= fullAt -> SwipeStage.FULL
+            a >= quickAt -> SwipeStage.QUICK
+            a >= browseAt -> SwipeStage.BROWSE
+            else -> SwipeStage.NONE
+        }
+    }
+
     val swipeRatio = (dragOffsetX.value / cardWidthPx.toFloat().coerceAtLeast(1f)).coerceIn(-1f, 1f)
     val absRatio = abs(swipeRatio)
-    val currentStage = when {
-        absRatio >= config.fullSwipeThresholdFraction -> 2
-        absRatio >= config.slightSwipeThresholdFraction -> 1
-        else -> 0
-    }
+    val currentStage = stageFor(swipeRatio)
 
     /** Animates the deck to the next (+1) or previous (-1) card. */
     fun dealCard(direction: Int) {
@@ -160,6 +216,25 @@ fun SenderDayStackCard(
             topIndex = target
             deckOffsetY.snapTo(direction * h * 0.3f)
             deckOffsetY.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+
+    /** Slides the card away sideways and the next (+1) / previous (-1) one in. */
+    fun dealSideways(direction: Int) {
+        val target = topIndex + direction
+        if (target !in 0 until latestMessages.size) {
+            scope.launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium)) }
+            return
+        }
+        if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        scope.launch {
+            isDealing = true
+            val w = cardWidthPx.toFloat()
+            dragOffsetX.animateTo(-direction * w * 0.9f, tween(130))
+            topIndex = target
+            dragOffsetX.snapTo(direction * w * 0.45f)
+            isDealing = false
+            dragOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
         }
     }
 
@@ -190,38 +265,63 @@ fun SenderDayStackCard(
             )
         }
 
-        if (absRatio > 0.04f) {
+        if (absRatio > 0.04f && !isDealing) {
             val isPullingRight = swipeRatio > 0f
+            val browseTarget = safeIndex + if (isPullingRight) -1 else 1
+            val canBrowse = browseTarget in messages.indices
             val stageColor = when {
-                currentStage == 2 && !isPullingRight -> Color(0xFFFF5C7A)
-                currentStage == 2 && isPullingRight -> Color(0xFF56E39F)
+                currentStage == SwipeStage.FULL && !isPullingRight -> Color(0xFFFF5C7A)
+                currentStage == SwipeStage.FULL -> Color(0xFF56E39F)
+                currentStage == SwipeStage.BROWSE -> if (canBrowse) accentColor else TextSecondary
                 else -> brand.brandColor
             }
-            val stageLabel = when {
-                isPullingRight && currentStage == 2 -> "Archive"
-                isPullingRight -> if (activeEmail.isUnread) "Mark Read" else "Mark Unread"
-                !isPullingRight && currentStage == 2 -> "Bin it"
-                else -> if (activeEmail.isStarred) "Unstar" else "Star"
+            val stageLabel = when (currentStage) {
+                SwipeStage.FULL -> if (isPullingRight) "Archive" else "Bin it"
+                SwipeStage.QUICK -> if (isPullingRight) {
+                    if (activeEmail.isUnread) "Mark Read" else "Mark Unread"
+                } else {
+                    if (activeEmail.isStarred) "Unstar" else "Star"
+                }
+                SwipeStage.BROWSE -> when {
+                    !canBrowse -> if (isPullingRight) "First email" else "Last email"
+                    isPullingRight -> "Previous ${browseTarget + 1}/${messages.size}"
+                    else -> "Next ${browseTarget + 1}/${messages.size}"
+                }
+                SwipeStage.NONE -> when {
+                    layout != SwipeLayout.TWO_STAGE && messages.size > 1 -> if (isPullingRight) "Previous" else "Next"
+                    layout == SwipeLayout.BROWSE_AND_FULL -> if (isPullingRight) "Archive" else "Bin it"
+                    isPullingRight -> if (activeEmail.isUnread) "Mark Read" else "Mark Unread"
+                    else -> if (activeEmail.isStarred) "Unstar" else "Star"
+                }
             }
             val stageIcon = when {
-                isPullingRight && currentStage == 2 -> Icons.Outlined.Archive
+                currentStage == SwipeStage.FULL && isPullingRight -> Icons.Outlined.Archive
+                currentStage == SwipeStage.FULL -> Icons.Outlined.DeleteOutline
+                currentStage == SwipeStage.BROWSE || (currentStage == SwipeStage.NONE && layout != SwipeLayout.TWO_STAGE && messages.size > 1) ->
+                    if (isPullingRight) Icons.AutoMirrored.Rounded.ArrowBack else Icons.AutoMirrored.Rounded.ArrowForward
                 isPullingRight -> Icons.Outlined.MarkEmailRead
-                !isPullingRight && currentStage == 2 -> Icons.Outlined.DeleteOutline
                 else -> Icons.Rounded.Star
             }
+            val strong = currentStage == SwipeStage.FULL
 
             Row(
                 modifier = Modifier
                     .matchParentSize()
                     .clip(RoundedCornerShape(cardRadius))
-                    .background(stageColor.copy(alpha = if (currentStage == 2) 0.24f else 0.12f))
+                    .background(stageColor.copy(alpha = if (strong) 0.24f else 0.12f))
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (isPullingRight) Arrangement.Start else Arrangement.End
             ) {
                 Icon(stageIcon, contentDescription = stageLabel, tint = stageColor, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stageLabel, color = stageColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stageLabel,
+                    color = stageColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.graphicsLayer { alpha = if (currentStage == SwipeStage.NONE) 0.55f else 1f }
+                )
             }
         }
 
@@ -239,21 +339,32 @@ fun SenderDayStackCard(
                     scaleY = s
                 }
                 .fillMaxWidth()
+                .shadow(
+                    elevation = (4f + 16f * glowStrength).dp,
+                    shape = RoundedCornerShape(cardRadius),
+                    ambientColor = brand.brandColor.copy(alpha = 0.6f),
+                    spotColor = brand.brandColor
+                )
                 .opticalGlass(
                     shape = RoundedCornerShape(cardRadius),
                     baseColor = baseGlassColor,
                     glassOpacity = config.glassOpacity,
                     refractionEnabled = config.refractionEnabled,
                     glowIntensity = glowStrength,
-                    isHighlighted = activeEmail.isUnread,
+                    isHighlighted = activeEmail.isUnread || isSpam,
                     accentColor = brand.brandColor,
-                    borderWidth = if (activeEmail.isUnread) 1.1.dp else 0.75.dp
+                    borderWidth = if (activeEmail.isUnread || isSpam) 1.1.dp else 0.75.dp
                 )
                 // Vertical flick through the deck.
-                .pointerInput(Unit) {
+                .pointerInput(config.verticalStackFlick, config.flickSensitivity) {
+                    if (!config.verticalStackFlick) return@pointerInput
+                    val sens = config.flickSensitivity.coerceIn(0f, 1f)
                     val slop = viewConfiguration.touchSlop
-                    val minFlickSpeed = 0.45.dp.toPx() // px per ms, measured from touch-down to slop
-                    val commitDistance = 24.dp.toPx()
+                    // px per ms needed by the time the finger passes touch slop. 0.6 dp/ms (sharp) .. 0.16 dp/ms (light).
+                    val minFlickSpeed = (0.6f - 0.44f * sens).dp.toPx()
+                    val maxFlickMs = (170f + 230f * sens).toLong()
+                    val verticalBias = 1.45f - 0.45f * sens // how much more vertical than sideways it must be
+                    val commitDistance = (28f - 14f * sens).dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (latestMessages.size < 2 || !latestCanFlick()) return@awaitEachGesture
@@ -270,7 +381,7 @@ fun SenderDayStackCard(
                                     change.consume()
                                     val vy = tracker.calculateVelocity().y
                                     val dir = if (dragY < 0f) 1 else -1
-                                    val strongEnough = abs(dragY) > commitDistance || abs(vy) > 600f
+                                    val strongEnough = abs(dragY) > commitDistance || abs(vy) > 450f
                                     if (strongEnough) {
                                         dealCard(dir)
                                     } else {
@@ -283,12 +394,13 @@ fun SenderDayStackCard(
                             val total = change.position - down.position
                             if (!claimed) {
                                 if (abs(total.x) > slop && abs(total.x) >= abs(total.y)) break
-                                if (abs(total.y) > slop && abs(total.y) > abs(total.x) * 1.2f) {
+                                if (abs(total.y) > slop && abs(total.y) > abs(total.x) * verticalBias) {
                                     val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                                    val speed = abs(total.y) / elapsed
+                                    // Average speed since touch-down, or the finger's current speed if it sped up late.
+                                    val speed = maxOf(abs(total.y) / elapsed, abs(tracker.calculateVelocity().y) / 1000f)
                                     val wantsNext = total.y < 0f
                                     val hasCard = if (wantsNext) topIndex < latestMessages.lastIndex else topIndex > 0
-                                    if (hasCard && speed >= minFlickSpeed && elapsed < 220L) {
+                                    if (hasCard && speed >= minFlickSpeed && elapsed < maxFlickMs && latestCanFlick()) {
                                         claimed = true
                                     } else {
                                         break // let the inbox scroll
@@ -303,23 +415,18 @@ fun SenderDayStackCard(
                         }
                     }
                 }
-                .pointerInput(activeEmail.id, config.slightSwipeThresholdFraction, config.fullSwipeThresholdFraction) {
+                .pointerInput(activeEmail.id, safeIndex, messages.size, browseAt, quickAt, fullAt) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             val ratio = dragOffsetX.value / cardWidthPx.toFloat().coerceAtLeast(1f)
-                            scope.launch {
-                                when {
-                                    ratio >= config.fullSwipeThresholdFraction -> {
-                                        if (config.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val pullingRight = ratio > 0f
+                            lastHapticStage = 0
+                            when (stageFor(ratio)) {
+                                SwipeStage.FULL -> scope.launch {
+                                    if (config.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (pullingRight) {
                                         onFullSwipeRight(activeEmail)
-                                        dragOffsetX.snapTo(0f)
-                                    }
-                                    ratio >= config.slightSwipeThresholdFraction -> {
-                                        onSlightSwipeRight(activeEmail)
-                                        dragOffsetX.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
-                                    }
-                                    ratio <= -config.fullSwipeThresholdFraction -> {
-                                        if (config.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    } else {
                                         onThrowToBin(
                                             CrumpleBinAnimationState(
                                                 email = activeEmail,
@@ -328,17 +435,17 @@ fun SenderDayStackCard(
                                                 startOffsetX = dragOffsetX.value
                                             )
                                         )
-                                        dragOffsetX.snapTo(0f)
                                     }
-                                    ratio <= -config.slightSwipeThresholdFraction -> {
-                                        onSlightSwipeLeft(activeEmail)
-                                        dragOffsetX.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
-                                    }
-                                    else -> {
-                                        dragOffsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
-                                    }
+                                    dragOffsetX.snapTo(0f)
                                 }
-                                lastHapticStage = 0
+                                SwipeStage.QUICK -> scope.launch {
+                                    if (pullingRight) onSlightSwipeRight(activeEmail) else onSlightSwipeLeft(activeEmail)
+                                    dragOffsetX.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
+                                }
+                                SwipeStage.BROWSE -> dealSideways(if (pullingRight) -1 else 1)
+                                SwipeStage.NONE -> scope.launch {
+                                    dragOffsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
+                                }
                             }
                         },
                         onDragCancel = {
@@ -348,12 +455,7 @@ fun SenderDayStackCard(
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
                             val next = (dragOffsetX.value + dragAmount).coerceIn(-cardWidthPx * 0.85f, cardWidthPx * 0.85f)
-                            val nextMag = abs(next) / cardWidthPx.toFloat().coerceAtLeast(1f)
-                            val stage = when {
-                                nextMag >= config.fullSwipeThresholdFraction -> 2
-                                nextMag >= config.slightSwipeThresholdFraction -> 1
-                                else -> 0
-                            }
+                            val stage = stageFor(next / cardWidthPx.toFloat().coerceAtLeast(1f)).ordinal
                             if (stage != lastHapticStage) {
                                 lastHapticStage = stage
                                 if (stage > 0 && config.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -377,9 +479,9 @@ fun SenderDayStackCard(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    brand.brandColor.copy(alpha = glowStrength * 0.35f),
-                                    Color.Transparent,
-                                    brand.brandColor.copy(alpha = glowStrength * 0.25f)
+                                    brand.brandColor.copy(alpha = 0.06f + glowStrength * 0.45f),
+                                    brand.brandColor.copy(alpha = 0.02f),
+                                    brand.brandColor.copy(alpha = 0.04f + glowStrength * 0.3f)
                                 )
                             )
                         )
@@ -456,8 +558,12 @@ fun SenderDayStackCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        Icons.Rounded.KeyboardArrowUp,
-                                        contentDescription = "Flick up for the next email",
+                                        if (config.verticalStackFlick || layout == SwipeLayout.TWO_STAGE) {
+                                            Icons.Rounded.KeyboardArrowUp
+                                        } else {
+                                            Icons.Rounded.SwapHoriz
+                                        },
+                                        contentDescription = "More emails from this sender",
                                         tint = brand.brandColor,
                                         modifier = Modifier.size(12.dp)
                                     )
@@ -473,7 +579,7 @@ fun SenderDayStackCard(
 
                         Text(
                             text = activeEmail.subject,
-                            color = if (activeEmail.isUnread) Color.White else TextPrimary.copy(alpha = 0.9f),
+                            color = if (activeEmail.isUnread) TextPrimary else TextPrimary.copy(alpha = 0.9f),
                             fontSize = 13.sp,
                             fontWeight = if (activeEmail.isUnread) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
@@ -510,6 +616,28 @@ fun SenderDayStackCard(
                         overflow = TextOverflow.Ellipsis,
                         lineHeight = 16.sp
                     )
+                }
+
+                if (isSpam) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ScamRed.copy(alpha = 0.18f))
+                            .border(0.8.dp, ScamRed.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = ScamRed, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "Marked as spam — don't trust links or payment requests",
+                            color = ScamRed,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 if (keyPills.isNotEmpty()) {

@@ -101,7 +101,7 @@ fun EmailReaderScreen(
         ) {
             Text(
                 text = email.subject,
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
                 lineHeight = 26.sp,

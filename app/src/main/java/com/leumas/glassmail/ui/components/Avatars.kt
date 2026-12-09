@@ -23,10 +23,52 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
+import com.leumas.glassmail.domain.LogoColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import com.leumas.glassmail.data.remote.SenderLogoLookup
 import com.leumas.glassmail.model.ConnectedAccount
 import java.io.File
+
+private val logoColorCache = ConcurrentHashMap<String, Int>()
+
+/**
+ * The logo's own brand colour (e.g. Amazon orange, Spotify green), sampled from the image once and
+ * remembered for the session. Null until it's known, or when the logo has no strong colour.
+ */
+@Composable
+fun rememberLogoAccent(url: String?): Color? {
+    val context = LocalContext.current
+    var color by remember(url) {
+        mutableStateOf(url?.let { logoColorCache[it] }?.takeIf { it != 0 }?.let { Color(it) })
+    }
+    LaunchedEffect(url) {
+        if (url == null || logoColorCache.containsKey(url)) return@LaunchedEffect
+        val argb = runCatching {
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .allowHardware(false)
+                .size(64)
+                .build()
+            val drawable = context.imageLoader.execute(request).drawable ?: return@runCatching 0
+            withContext(Dispatchers.Default) {
+                val bmp = drawable.toBitmap(48, 48)
+                val pixels = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                LogoColor.dominant(pixels)
+            }
+        }.getOrDefault(0)
+        logoColorCache[url] = argb
+        if (argb != 0) color = Color(argb)
+    }
+    return color
+}
 
 /** The sender's logo URL: instantly if cached, otherwise looked up in the background. */
 @Composable

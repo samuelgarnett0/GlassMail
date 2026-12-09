@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 
 /** Height of the bar's item track; the lens is taller so it bulges past the bar like a drop of glass. */
 internal val NavTrackHeight = 52.dp
@@ -53,6 +54,10 @@ internal fun LiquidLens(
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
+    val palette = LocalGlassPalette.current
+    val shade = palette.shadeStrength
+    val lensColors = listOf(Color(0xFF1A2733), Color(0xFF0C141C), Color(0xFF111C26)).map { palette.surface(it) }
+    val rim = palette.rim
     val magnification by animateFloatAsState(
         targetValue = if (isScrubbing) 1.3f else 1.16f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
@@ -83,16 +88,16 @@ internal fun LiquidLens(
                     scaleY = swell
                 }
                 .size(lensW.toDp(), lensH.toDp())
-                .shadow(14.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                .shadow((8 + 6 * shade).dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF1A2733), Color(0xFF0C141C), Color(0xFF111C26))
+                        lensColors
                     )
                 )
                 .drawWithContent {
                     drawContent()
-                    drawLensOptics(this.size)
+                    drawLensOptics(this.size, shade, rim)
                 }
         ) {
             // The same items as the bar, lined up with the bar and scaled up around the lens centre.
@@ -114,17 +119,17 @@ internal fun LiquidLens(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawLensOptics(size: Size) {
+private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawLensOptics(size: Size, shade: Float, rim: Color) {
     val r = size.height / 2f
     val px = 1.dp.toPx()
 
     // Edge refraction: the glass darkens and bends light near its rim.
     drawRoundRect(
         brush = Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.28f),
+            0f to Color.Black.copy(alpha = 0.28f * shade),
             0.22f to Color.Transparent,
             0.78f to Color.Transparent,
-            1f to Color.Black.copy(alpha = 0.32f)
+            1f to Color.Black.copy(alpha = 0.32f * shade)
         ),
         cornerRadius = CornerRadius(r)
     )
@@ -141,7 +146,7 @@ private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawLensOpti
     // Bright outer rim, strongest along the top where it catches the light.
     drawRoundRect(
         brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.4f))
+            listOf(rim.copy(alpha = 0.75f), rim.copy(alpha = 0.18f), rim.copy(alpha = 0.4f))
         ),
         topLeft = Offset(px / 2f, px / 2f),
         size = Size(size.width - px, size.height - px),

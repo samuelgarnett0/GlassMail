@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import com.leumas.glassmail.model.EmailMessage
 import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
@@ -84,11 +85,36 @@ import com.leumas.glassmail.ui.theme.TextSecondary
 import com.leumas.glassmail.viewmodel.AppScreen
 import com.leumas.glassmail.viewmodel.MailViewModel
 import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import com.leumas.glassmail.model.HeaderAvatarPosition
+import com.leumas.glassmail.model.SearchPlacement
+import com.leumas.glassmail.ui.components.FloatingActionBubble
+import com.leumas.glassmail.ui.components.GlassRoundButton
+import com.leumas.glassmail.ui.components.GlassSearchField
+import com.leumas.glassmail.ui.theme.OnAccent
+import kotlinx.coroutines.launch
 
 @Composable
 fun GlassMailApp(vm: MailViewModel) {
     val config = vm.themeConfig
-    val accentColor = Color(config.accentColorHex)
+    val accentColor = LocalGlassPalette.current.accent
 
     if (!vm.isReady) {
         // Saved accounts are still loading: plain backdrop instead of flashing the sign-in page.
@@ -221,15 +247,18 @@ fun GlassMailApp(vm: MailViewModel) {
 @Composable
 private fun InboxScreen(vm: MailViewModel) {
     val config = vm.themeConfig
-    val accentColor = Color(config.accentColorHex)
+    val palette = LocalGlassPalette.current
+    val accentColor = palette.accent
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val placement = config.searchPlacement
 
     var searchExpanded by remember { mutableStateOf(false) }
-    var searchBubbleVisible by remember { mutableStateOf(false) }
+    var floatingVisible by remember { mutableStateOf(true) }
     var prevScrollIndex by remember { mutableIntStateOf(0) }
     var prevScrollOffset by remember { mutableIntStateOf(0) }
 
-    BackHandler(enabled = searchExpanded) {
+    BackHandler(enabled = searchExpanded || vm.searchQuery.isNotEmpty()) {
         vm.searchQuery = ""
         searchExpanded = false
     }
@@ -239,29 +268,51 @@ private fun InboxScreen(vm: MailViewModel) {
         derivedStateOf { listState.firstVisibleItemIndex * 10000 + listState.firstVisibleItemScrollOffset }
     }
 
-    // Show bottom-right magnifying glass when scrolling upwards or after pausing scroll briefly
+    // Floating button above the bar: hides while scrolling down, back on scroll up or a short pause.
     LaunchedEffect(currentScrollKey, isScrolling, searchExpanded) {
         if (searchExpanded) {
-            searchBubbleVisible = false
+            floatingVisible = false
             return@LaunchedEffect
         }
         val curIdx = listState.firstVisibleItemIndex
         val curOff = listState.firstVisibleItemScrollOffset
         val scrollingUp = curIdx < prevScrollIndex || (curIdx == prevScrollIndex && curOff < prevScrollOffset)
         val scrollingDown = curIdx > prevScrollIndex || (curIdx == prevScrollIndex && curOff > prevScrollOffset)
-
         prevScrollIndex = curIdx
         prevScrollOffset = curOff
-
         if (scrollingUp) {
-            searchBubbleVisible = true
+            floatingVisible = true
         } else if (scrollingDown && isScrolling) {
-            searchBubbleVisible = false
+            floatingVisible = false
         }
-
         if (!isScrolling) {
             delay(1100L)
-            searchBubbleVisible = true
+            floatingVisible = true
+        }
+    }
+
+    // Header slides away as you scroll down and comes back as soon as you scroll up.
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerOffset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val headerPinned = searchExpanded || placement == SearchPlacement.TOP_FIELD && vm.searchQuery.isNotEmpty()
+    val headerConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val next = (headerOffset.value + available.y).coerceIn(-headerHeightPx.toFloat(), 0f)
+                scope.launch { headerOffset.snapTo(next) }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(isScrolling, headerPinned) {
+        if (headerPinned) {
+            headerOffset.animateTo(0f)
+        } else if (!isScrolling && headerHeightPx > 0) {
+            // Settle fully open or fully closed, never half-way. Always open at the top of the list.
+            val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < headerHeightPx
+            val open = atTop || headerOffset.value > -headerHeightPx / 2f
+            headerOffset.animateTo(if (open) 0f else -headerHeightPx.toFloat(), spring(stiffness = Spring.StiffnessMediumLow))
         }
     }
 
@@ -271,117 +322,14 @@ private fun InboxScreen(vm: MailViewModel) {
             .groupBy { "${it.senderEmail.lowercase()}_${it.timestamp.toLocalDate()}" }
             .toList()
     }
-    val active = vm.activeAccount
+
+    val openCompose = {
+        vm.replyTargetEmail = null
+        vm.showComposeSheet = true
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                var avatarMenuOpen by remember { mutableStateOf(false) }
-                Box {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.clickable {
-                            if (vm.accounts.isEmpty()) vm.screen = AppScreen.LOGIN else avatarMenuOpen = true
-                        }
-                    ) {
-                        AccountAvatar(account = active, accentColor = accentColor, size = 40.dp)
-                        Column {
-                            Text(
-                                text = if (vm.currentDestination == MailDestination.INBOX && vm.selectedCategory != MailCategory.ALL) {
-                                    "Inbox • ${vm.selectedCategory.label}"
-                                } else {
-                                    vm.currentDestination.label
-                                },
-                                color = Color.White,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = vm.syncStatusText.ifBlank { active?.email ?: "Tap to connect your email" },
-                                color = TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = avatarMenuOpen,
-                        onDismissRequest = { avatarMenuOpen = false },
-                        containerColor = Color(0xFF0E1A26)
-                    ) {
-                        vm.accounts.forEach { acc ->
-                            DropdownMenuItem(
-                                text = { Text(acc.email, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { AccountAvatar(account = acc, accentColor = accentColor, size = 26.dp) },
-                                trailingIcon = {
-                                    if (acc.id == vm.activeAccountId) {
-                                        Icon(Icons.Rounded.Check, contentDescription = "Active", tint = accentColor)
-                                    }
-                                },
-                                onClick = {
-                                    avatarMenuOpen = false
-                                    vm.switchAccount(acc.id)
-                                }
-                            )
-                        }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                        DropdownMenuItem(
-                            text = { Text("Add account", color = Color.White) },
-                            leadingIcon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = accentColor) },
-                            onClick = {
-                                avatarMenuOpen = false
-                                vm.screen = AppScreen.LOGIN
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Sync & Storage", color = Color.White) },
-                            leadingIcon = { Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = accentColor) },
-                            onClick = {
-                                avatarMenuOpen = false
-                                vm.openSettings(SettingsSection.SYNC)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings", color = Color.White) },
-                            leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null, tint = accentColor) },
-                            onClick = {
-                                avatarMenuOpen = false
-                                vm.openSettings()
-                            }
-                        )
-                    }
-                }
-
-                AnimatedVisibility(visible = searchExpanded) {
-                    OutlinedTextField(
-                        value = vm.searchQuery,
-                        onValueChange = { vm.searchQuery = it },
-                        placeholder = { Text("Search sender, subject, or details…") },
-                        singleLine = true,
-                        trailingIcon = {
-                            IconButton(onClick = {
-                                vm.searchQuery = ""
-                                searchExpanded = false
-                            }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close search")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp)
-                    )
-                }
-            }
-        },
         bottomBar = {
             SmoothScrubBar(
                 currentDestination = vm.currentDestination,
@@ -393,9 +341,57 @@ private fun InboxScreen(vm: MailViewModel) {
                 onSelectDestination = { vm.currentDestination = it },
                 onSelectCategory = { vm.selectedCategory = it },
                 onBinPositioned = { vm.binCenterInRoot = it },
-                onComposeClick = {
-                    vm.replyTargetEmail = null
-                    vm.showComposeSheet = true
+                modifier = Modifier.imePadding(),
+                trailingButton = when (placement) {
+                    SearchPlacement.BAR_BUTTON -> {
+                        {
+                            GlassRoundButton(
+                                icon = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                config = config,
+                                accentColor = accentColor,
+                                onClick = { searchExpanded = !searchExpanded }
+                            )
+                        }
+                    }
+                    SearchPlacement.FLOATING -> {
+                        {
+                            GlassRoundButton(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = "Compose",
+                                config = config,
+                                accentColor = accentColor,
+                                filled = true,
+                                onClick = openCompose
+                            )
+                        }
+                    }
+                    else -> null
+                },
+                aboveBar = if (placement == SearchPlacement.BOTTOM_FIELD) {
+                    {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GlassSearchField(
+                                query = vm.searchQuery,
+                                onQueryChange = { vm.searchQuery = it },
+                                config = config,
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            GlassRoundButton(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = "Compose",
+                                config = config,
+                                accentColor = accentColor,
+                                filled = true,
+                                size = 48.dp,
+                                onClick = openCompose
+                            )
+                        }
+                    }
+                } else {
+                    null
                 }
             )
         },
@@ -406,59 +402,23 @@ private fun InboxScreen(vm: MailViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .nestedScroll(headerConnection)
         ) {
+            val headerHeightDp = with(density) { headerHeightPx.toDp() }
             GlassPullToRefreshBox(
                 isRefreshing = vm.isSyncing,
                 accentColor = accentColor,
                 hapticsEnabled = config.hapticsEnabled,
-                onRefresh = { vm.refreshActiveAccount() }
+                onRefresh = { vm.refreshActiveAccount() },
+                indicatorTopPadding = headerHeightDp
             ) {
                 if (groupedStacks.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        if (vm.accounts.isEmpty()) {
-                            Text("No inbox connected", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "Connect Gmail, Outlook, iCloud or any IMAP account to see your mail here.",
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Button(
-                                onClick = { vm.screen = AppScreen.LOGIN },
-                                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF04131D))
-                            ) {
-                                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Connect your email", fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            Text(
-                                text = if (vm.isSyncing) "Fetching your mail…" else "No emails in ${vm.currentDestination.label}",
-                                color = TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Pull down to refresh.",
-                                color = TextSecondary,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
+                    Box(Modifier.padding(top = headerHeightDp)) { InboxEmptyState(vm, accentColor) }
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = headerHeightDp + 4.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -488,16 +448,213 @@ private fun InboxScreen(vm: MailViewModel) {
                 }
             }
 
-            // Bottom-right magnifying glass above the bottom pill: appears on upward scroll or pause
-            FloatingSearchBubble(
-                visible = searchBubbleVisible && !searchExpanded,
+            InboxHeader(
+                vm = vm,
+                accentColor = accentColor,
+                searchFieldVisible = placement == SearchPlacement.TOP_FIELD || searchExpanded,
+                autoFocusSearch = searchExpanded,
+                onCloseSearch = if (placement == SearchPlacement.TOP_FIELD) null else ({ searchExpanded = false }),
+                modifier = Modifier
+                    .onSizeChanged { headerHeightPx = it.height }
+                    .graphicsLayer {
+                        translationY = headerOffset.value
+                        alpha = if (headerHeightPx > 0) 1f + headerOffset.value / headerHeightPx else 1f
+                    }
+            )
+
+            when (placement) {
+                SearchPlacement.FLOATING -> FloatingActionBubble(
+                    visible = floatingVisible && !searchExpanded,
+                    icon = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    config = config,
+                    accentColor = accentColor,
+                    onClick = { searchExpanded = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 18.dp, bottom = 12.dp)
+                )
+                SearchPlacement.BAR_BUTTON, SearchPlacement.TOP_FIELD -> FloatingActionBubble(
+                    visible = floatingVisible && !searchExpanded,
+                    icon = Icons.Rounded.Edit,
+                    contentDescription = "Compose",
+                    config = config,
+                    accentColor = accentColor,
+                    filled = true,
+                    onClick = openCompose,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 18.dp, bottom = 12.dp)
+                )
+                SearchPlacement.BOTTOM_FIELD -> Unit
+            }
+        }
+    }
+}
+
+/** Just the account picture (centred or on the left), plus an optional search field. No titles. */
+@Composable
+private fun InboxHeader(
+    vm: MailViewModel,
+    accentColor: Color,
+    searchFieldVisible: Boolean,
+    autoFocusSearch: Boolean,
+    onCloseSearch: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val config = vm.themeConfig
+    val palette = LocalGlassPalette.current
+    val active = vm.activeAccount
+    val centred = config.headerAvatarPosition == HeaderAvatarPosition.CENTER
+    var avatarMenuOpen by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to palette.backdropColors.first(),
+                    0.75f to palette.backdropColors.first().copy(alpha = 0.85f),
+                    1f to Color.Transparent
+                )
+            )
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+        horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        if (vm.accounts.isEmpty()) vm.screen = AppScreen.LOGIN else avatarMenuOpen = true
+                    }
+            ) {
+                AccountAvatar(account = active, accentColor = accentColor, size = 44.dp)
+                if (vm.isSyncing) {
+                    CircularProgressIndicator(
+                        color = accentColor,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+            }
+            AccountMenu(vm, accentColor, expanded = avatarMenuOpen, onDismiss = { avatarMenuOpen = false })
+        }
+
+        AnimatedVisibility(visible = searchFieldVisible) {
+            GlassSearchField(
+                query = vm.searchQuery,
+                onQueryChange = { vm.searchQuery = it },
                 config = config,
                 accentColor = accentColor,
-                onClick = { searchExpanded = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 12.dp)
+                autoFocus = autoFocusSearch,
+                onClose = onCloseSearch
             )
+        }
+    }
+}
+
+@Composable
+private fun AccountMenu(vm: MailViewModel, accentColor: Color, expanded: Boolean, onDismiss: () -> Unit) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = LocalGlassPalette.current.sheet
+    ) {
+        vm.accounts.forEach { acc ->
+            DropdownMenuItem(
+                text = { Text(acc.email, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { AccountAvatar(account = acc, accentColor = accentColor, size = 26.dp) },
+                trailingIcon = {
+                    if (acc.id == vm.activeAccountId) {
+                        Icon(Icons.Rounded.Check, contentDescription = "Active", tint = accentColor)
+                    }
+                },
+                onClick = {
+                    onDismiss()
+                    vm.switchAccount(acc.id)
+                }
+            )
+        }
+        if (vm.syncStatusText.isNotBlank()) {
+            Text(
+                vm.syncStatusText,
+                color = TextSecondary,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
+        HorizontalDivider(color = TextPrimary.copy(alpha = 0.08f))
+        DropdownMenuItem(
+            text = { Text("Add account", color = TextPrimary) },
+            leadingIcon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = accentColor) },
+            onClick = {
+                onDismiss()
+                vm.screen = AppScreen.LOGIN
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Sync & Storage", color = TextPrimary) },
+            leadingIcon = { Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = accentColor) },
+            onClick = {
+                onDismiss()
+                vm.openSettings(SettingsSection.SYNC)
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Settings", color = TextPrimary) },
+            leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null, tint = accentColor) },
+            onClick = {
+                onDismiss()
+                vm.openSettings()
+            }
+        )
+    }
+}
+
+@Composable
+private fun InboxEmptyState(vm: MailViewModel, accentColor: Color) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (vm.accounts.isEmpty()) {
+            Text("No inbox connected", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Connect Gmail, Outlook, iCloud or any IMAP account to see your mail here.",
+                color = TextSecondary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = { vm.screen = AppScreen.LOGIN },
+                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = OnAccent)
+            ) {
+                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Connect your email", fontWeight = FontWeight.Bold)
+            }
+        } else {
+            Text(
+                text = when {
+                    vm.searchQuery.isNotBlank() -> "Nothing matches \"${vm.searchQuery}\""
+                    vm.isSyncing -> "Fetching your mail…"
+                    else -> "No emails in ${vm.currentDestination.label}"
+                },
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(text = "Pull down to refresh.", color = TextSecondary, fontSize = 13.sp)
         }
     }
 }
@@ -518,7 +675,7 @@ private fun SimpleComposeSheet(
 
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0C1620)
+        containerColor = LocalGlassPalette.current.sheet
     ) {
         Column(
             modifier = Modifier
@@ -528,7 +685,7 @@ private fun SimpleComposeSheet(
         ) {
             Text(
                 text = if (replyTo != null) "Reply" else "New Email",
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -557,7 +714,7 @@ private fun SimpleComposeSheet(
                 onClick = { onSend(to, subject, body) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accentColor,
-                    contentColor = Color(0xFF04131D)
+                    contentColor = OnAccent
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {

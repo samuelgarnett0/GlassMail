@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import com.leumas.glassmail.model.AppBackgroundPreset
 import com.leumas.glassmail.model.ConnectedAccount
 import com.leumas.glassmail.model.MailProviderPreset
@@ -128,12 +129,12 @@ fun LoginScreen(
         focusedTextColor = TextPrimary,
         unfocusedTextColor = TextPrimary,
         focusedBorderColor = accentColor,
-        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+        unfocusedBorderColor = TextPrimary.copy(alpha = 0.18f),
         focusedLabelColor = accentColor,
         unfocusedLabelColor = TextSecondary,
         cursorColor = accentColor,
-        focusedContainerColor = Color(0xFF0C1824).copy(alpha = 0.7f),
-        unfocusedContainerColor = Color(0xFF0C1824).copy(alpha = 0.5f)
+        focusedContainerColor = LocalGlassPalette.current.surface(Color(0xFF0C1824)).copy(alpha = 0.7f),
+        unfocusedContainerColor = LocalGlassPalette.current.surface(Color(0xFF0C1824)).copy(alpha = 0.5f)
     )
 
     fun submit() {
@@ -222,7 +223,7 @@ fun LoginScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             p.title,
-                            color = if (selected) Color.White else TextSecondary,
+                            color = if (selected) TextPrimary else TextSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )

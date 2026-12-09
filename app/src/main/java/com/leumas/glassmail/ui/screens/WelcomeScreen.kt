@@ -128,7 +128,7 @@ fun WelcomeScreen(
             }
 
             Spacer(Modifier.height(30.dp))
-            Text("GlassMail", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black)
+            Text("GlassMail", color = TextPrimary, fontSize = 38.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(6.dp))
             Text(
                 "Your inbox, refracted.",

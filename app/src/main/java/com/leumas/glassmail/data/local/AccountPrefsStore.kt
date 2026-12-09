@@ -91,6 +91,13 @@ object AccountPrefsStore {
             put("accent", theme.accentColorHex)
             put("bottomBarLabelMode", theme.bottomBarLabelMode.name)
             put("bottomBarStyle", theme.bottomBarStyle.name)
+            put("appearanceMode", theme.appearanceMode.name)
+            put("navIconSet", theme.navIconSet.name)
+            put("searchPlacement", theme.searchPlacement.name)
+            put("headerAvatarPosition", theme.headerAvatarPosition.name)
+            put("swipeLayout", theme.swipeLayout.name)
+            put("verticalStackFlick", theme.verticalStackFlick)
+            put("flickSensitivity", theme.flickSensitivity.toDouble())
         }
         context.accountDataStore.edit { it[KEY_THEME_JSON] = o.toString() }
     }
@@ -153,7 +160,14 @@ object AccountPrefsStore {
             priorityOnlyNotifications = o.optBoolean("priorityOnly", d.priorityOnlyNotifications),
             accentColorHex = o.optLong("accent", d.accentColorHex),
             bottomBarLabelMode = o.enumOr<BottomBarLabelMode>("bottomBarLabelMode", d.bottomBarLabelMode),
-            bottomBarStyle = o.enumOr<BottomBarStyle>("bottomBarStyle", d.bottomBarStyle)
+            bottomBarStyle = o.enumOr<BottomBarStyle>("bottomBarStyle", d.bottomBarStyle),
+            appearanceMode = o.enumOr("appearanceMode", d.appearanceMode),
+            navIconSet = o.enumOr("navIconSet", d.navIconSet),
+            searchPlacement = o.enumOr("searchPlacement", d.searchPlacement),
+            headerAvatarPosition = o.enumOr("headerAvatarPosition", d.headerAvatarPosition),
+            swipeLayout = o.enumOr("swipeLayout", d.swipeLayout),
+            verticalStackFlick = o.optBoolean("verticalStackFlick", d.verticalStackFlick),
+            flickSensitivity = o.optDouble("flickSensitivity", d.flickSensitivity.toDouble()).toFloat()
         )
     }
 

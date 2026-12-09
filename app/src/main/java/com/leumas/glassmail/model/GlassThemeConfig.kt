@@ -20,11 +20,66 @@ enum class BottomBarLabelMode(val label: String, val description: String) {
     BOTH("Icons + text", "Always show the icon and its label")
 }
 
+/**
+ * Colour theme for backgrounds and glass. Each one has a day and a night look; [AppearanceMode] picks
+ * between them (or blends them through dawn and dusk). The accent colour is chosen separately.
+ * (Enum names are stored in settings, so old names are kept.)
+ */
 enum class AppBackgroundPreset(val label: String) {
-    OBSIDIAN_FLOW("Obsidian Flow"),
-    DEEP_OCEAN("Deep Ocean"),
-    AMBER_DUSK("Amber Dusk"),
-    PURE_VOID("Pure Void")
+    OBSIDIAN_FLOW("Glacier"),
+    DEEP_OCEAN("Lagoon"),
+    AURORA("Aurora"),
+    AMBER_DUSK("Sunset"),
+    SAKURA("Sakura"),
+    FOREST("Forest"),
+    PURE_VOID("Mono")
+}
+
+/** Light/dark behaviour. */
+enum class AppearanceMode(val label: String, val description: String) {
+    AUTO_SUN("Day & night cycle", "Bright by day, dims through the evening, dark at night"),
+    DAY("Always day", "Light glass on soft colour"),
+    NIGHT("Always night", "Dark glass"),
+    SYSTEM("Follow system", "Matches your phone's dark mode")
+}
+
+/** Icon family used in the bottom bar. */
+enum class NavIconSet(val label: String) {
+    OUTLINED("Outlined"),
+    FILLED("Filled"),
+    ROUNDED("Rounded"),
+    SHARP("Sharp"),
+    PLAYFUL("Playful")
+}
+
+/** Where search and compose live. */
+enum class SearchPlacement(val label: String, val description: String) {
+    BAR_BUTTON("Search beside the bar", "Magnifier next to the bottom bar; compose floats just above it"),
+    FLOATING("Compose beside the bar", "Compose next to the bottom bar; magnifier floats above it"),
+    TOP_FIELD("Search field at the top", "Always-ready search under your avatar; compose floats above the bar"),
+    BOTTOM_FIELD("Search field at the bottom", "Search field sits above the bottom bar with compose beside it")
+}
+
+/** Where the account avatar sits in the header. */
+enum class HeaderAvatarPosition(val label: String) {
+    CENTER("Centre"),
+    LEFT("Left")
+}
+
+/** What a sideways swipe on a card does. */
+enum class SwipeLayout(val label: String, val description: String) {
+    TWO_STAGE(
+        "Actions only",
+        "Short pull: star / read. Long pull: bin / archive."
+    ),
+    THREE_STAGE(
+        "Browse + actions",
+        "Tiny pull: next / previous email in the stack. Medium: star / read. Long: bin / archive."
+    ),
+    BROWSE_AND_FULL(
+        "Browse + bin / archive",
+        "Short pull: next / previous email in the stack. Long pull: bin / archive. Star with the ☆ button."
+    )
 }
 
 data class GlassThemeConfig(
@@ -45,5 +100,14 @@ data class GlassThemeConfig(
     val priorityOnlyNotifications: Boolean = false,
     val accentColorHex: Long = 0xFF4FD1FFL,
     val bottomBarLabelMode: BottomBarLabelMode = BottomBarLabelMode.BOTH,
-    val bottomBarStyle: BottomBarStyle = BottomBarStyle.LIQUID_LENS
+    val bottomBarStyle: BottomBarStyle = BottomBarStyle.LIQUID_LENS,
+    val appearanceMode: AppearanceMode = AppearanceMode.AUTO_SUN,
+    val navIconSet: NavIconSet = NavIconSet.OUTLINED,
+    val searchPlacement: SearchPlacement = SearchPlacement.BAR_BUTTON,
+    val headerAvatarPosition: HeaderAvatarPosition = HeaderAvatarPosition.CENTER,
+    val swipeLayout: SwipeLayout = SwipeLayout.TWO_STAGE,
+    /** Flick up/down on a stack to flip through it. */
+    val verticalStackFlick: Boolean = true,
+    /** 0 = needs a sharp flick, 1 = the lightest flick counts. */
+    val flickSensitivity: Float = 0.6f
 )
