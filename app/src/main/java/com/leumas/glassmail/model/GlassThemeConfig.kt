@@ -6,6 +6,14 @@ enum class GlassStyleMode(val label: String) {
     SOLID("Solid Dark")
 }
 
+/** How the bottom navigation pill labels its destinations. */
+enum class BottomBarLabelMode(val label: String, val description: String) {
+    HYBRID("Hybrid", "Icons, with the label fading in under the magnifier"),
+    ICON_ONLY("Icons only", "Clean icons, no labels"),
+    TEXT_ONLY("Text only", "Labels without icons"),
+    BOTH("Icons + text", "Always show the icon and its label")
+}
+
 enum class AppBackgroundPreset(val label: String) {
     OBSIDIAN_FLOW("Obsidian Flow"),
     DEEP_OCEAN("Deep Ocean"),
@@ -29,5 +37,6 @@ data class GlassThemeConfig(
     val soundsEnabled: Boolean = false,
     val notificationsEnabled: Boolean = true,
     val priorityOnlyNotifications: Boolean = false,
-    val accentColorHex: Long = 0xFF4FD1FFL
+    val accentColorHex: Long = 0xFF4FD1FFL,
+    val bottomBarLabelMode: BottomBarLabelMode = BottomBarLabelMode.HYBRID
 )

@@ -1,6 +1,16 @@
 package com.leumas.glassmail.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,13 +29,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,32 +56,170 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.leumas.glassmail.model.AppBackgroundPreset
+import com.leumas.glassmail.model.EmailMessage
 import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
+import com.leumas.glassmail.ui.components.AccountAvatar
+import com.leumas.glassmail.ui.components.CrumpleToBinOverlay
 import com.leumas.glassmail.ui.components.FloatingSearchBubble
 import com.leumas.glassmail.ui.components.GlassPullToRefreshBox
 import com.leumas.glassmail.ui.components.SenderDayStackCard
 import com.leumas.glassmail.ui.components.SmoothScrubBar
-import com.leumas.glassmail.ui.components.opticalGlass
-import com.leumas.glassmail.ui.sheets.FullEmailReaderSheet
-import com.leumas.glassmail.ui.sheets.PhoneStyleSettingsSheet
+import com.leumas.glassmail.ui.screens.EmailReaderScreen
+import com.leumas.glassmail.ui.screens.GlassBackdrop
+import com.leumas.glassmail.ui.screens.LoginScreen
+import com.leumas.glassmail.ui.screens.SettingsScreen
+import com.leumas.glassmail.ui.screens.SettingsSection
+import com.leumas.glassmail.ui.screens.WelcomeScreen
+import com.leumas.glassmail.ui.screens.backdropBrush
 import com.leumas.glassmail.ui.sheets.QuickSummarySheet
-import com.leumas.glassmail.ui.sheets.SyncStorageSettingsSheet
 import com.leumas.glassmail.ui.theme.TextPrimary
 import com.leumas.glassmail.ui.theme.TextSecondary
-import com.leumas.glassmail.viewmodel.ConnectedAccount
+import com.leumas.glassmail.viewmodel.AppScreen
 import com.leumas.glassmail.viewmodel.MailViewModel
 import kotlinx.coroutines.delay
 
 @Composable
 fun GlassMailApp(vm: MailViewModel) {
+    val config = vm.themeConfig
+    val accentColor = Color(config.accentColorHex)
+
+    if (!vm.isReady) {
+        // Saved accounts are still loading: plain backdrop instead of flashing the sign-in page.
+        GlassBackdrop(preset = config.backgroundPreset, accentColor = accentColor) {}
+        return
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = vm.screen,
+            transitionSpec = {
+                val forward = targetState.ordinal > initialState.ordinal
+                (slideInHorizontally(tween(320)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(320))) togetherWith
+                    (slideOutHorizontally(tween(260)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(200)))
+            },
+            label = "app_screen"
+        ) { screen ->
+            when (screen) {
+                AppScreen.WELCOME -> WelcomeScreen(
+                    preset = config.backgroundPreset,
+                    accentColor = accentColor,
+                    onGetStarted = { vm.screen = AppScreen.LOGIN },
+                    onSkip = { vm.screen = AppScreen.INBOX }
+                )
+                AppScreen.LOGIN -> {
+                    val back = { vm.screen = if (vm.accounts.isEmpty()) AppScreen.WELCOME else AppScreen.INBOX }
+                    BackHandler(onBack = back)
+                    LoginScreen(
+                        preset = config.backgroundPreset,
+                        accentColor = accentColor,
+                        isFirstAccount = vm.accounts.isEmpty(),
+                        onBack = back,
+                        onConnect = { vm.signIn(it) }
+                    )
+                }
+                AppScreen.INBOX -> InboxScreen(vm)
+            }
+        }
+
+        // Full-screen settings
+        var lastSettingsSection by remember { mutableStateOf(SettingsSection.HOME) }
+        vm.settingsSection?.let { lastSettingsSection = it }
+        AnimatedVisibility(
+            visible = vm.settingsSection != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut()
+        ) {
+            SettingsScreen(
+                initialSection = lastSettingsSection,
+                config = config,
+                syncConfig = vm.syncConfig,
+                usedStorageMb = vm.usedStorageMb,
+                accounts = vm.accounts,
+                activeAccountId = vm.activeAccountId,
+                accentColor = accentColor,
+                onUpdateConfig = { vm.updateThemeConfig(it) },
+                onUpdateSyncConfig = { vm.updateSyncConfig(it) },
+                onClearCache = { vm.clearLocalCache() },
+                onSwitchAccount = { vm.switchAccount(it) },
+                onSignOut = { vm.signOut(it) },
+                onSetAccountPhoto = { id, uri -> vm.setAccountPhoto(id, uri) },
+                onAddAccount = {
+                    vm.settingsSection = null
+                    vm.screen = AppScreen.LOGIN
+                },
+                onClose = { vm.settingsSection = null }
+            )
+        }
+
+        // Full-screen email reader
+        var lastOpenEmail by remember { mutableStateOf<EmailMessage?>(null) }
+        vm.selectedFullEmail?.let { lastOpenEmail = it }
+        AnimatedVisibility(
+            visible = vm.selectedFullEmail != null,
+            enter = slideInVertically { it / 3 } + fadeIn(),
+            exit = slideOutVertically { it / 3 } + fadeOut()
+        ) {
+            lastOpenEmail?.let { email ->
+                BackHandler { vm.selectedFullEmail = null }
+                EmailReaderScreen(
+                    email = email,
+                    preset = config.backgroundPreset,
+                    accentColor = accentColor,
+                    autoLoadImages = vm.shouldAutoLoadImages(email),
+                    allowLoadImagesOnTap = vm.syncConfig.downloadOlderImagesOnTap,
+                    onBack = { vm.selectedFullEmail = null },
+                    onReply = {
+                        vm.selectedFullEmail = null
+                        vm.replyTargetEmail = it
+                        vm.showComposeSheet = true
+                    },
+                    onArchive = { vm.archiveEmail(it) },
+                    onDelete = { vm.moveToBin(it) },
+                    onToggleStar = { vm.toggleStar(it) }
+                )
+            }
+        }
+
+        // The crumple-into-the-Bin animation flies above everything.
+        CrumpleToBinOverlay(
+            state = vm.activeCrumple,
+            binCenter = vm.binCenterInRoot,
+            accentColor = accentColor,
+            onFinished = { vm.finishCrumple() }
+        )
+    }
+
+    vm.selectedSummaryEmail?.let { email ->
+        QuickSummarySheet(
+            email = email,
+            accentColor = accentColor,
+            onOpenFull = { vm.openFullEmail(it) },
+            onDismiss = { vm.selectedSummaryEmail = null }
+        )
+    }
+
+    if (vm.showComposeSheet) {
+        SimpleComposeSheet(
+            replyTo = vm.replyTargetEmail,
+            accentColor = accentColor,
+            onSend = { to, sub, body ->
+                vm.sendDraftOrReply(to, sub, body)
+                vm.showComposeSheet = false
+            },
+            onDismiss = { vm.showComposeSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun InboxScreen(vm: MailViewModel) {
     val config = vm.themeConfig
     val accentColor = Color(config.accentColorHex)
     val listState = rememberLazyListState()
@@ -75,6 +228,11 @@ fun GlassMailApp(vm: MailViewModel) {
     var searchBubbleVisible by remember { mutableStateOf(false) }
     var prevScrollIndex by remember { mutableIntStateOf(0) }
     var prevScrollOffset by remember { mutableIntStateOf(0) }
+
+    BackHandler(enabled = searchExpanded) {
+        vm.searchQuery = ""
+        searchExpanded = false
+    }
 
     val isScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
     val currentScrollKey by remember {
@@ -107,28 +265,13 @@ fun GlassMailApp(vm: MailViewModel) {
         }
     }
 
-    val backdropBrush = when (config.backgroundPreset) {
-        AppBackgroundPreset.OBSIDIAN_FLOW -> Brush.verticalGradient(
-            listOf(Color(0xFF07111B), Color(0xFF0B1826), Color(0xFF050A10))
-        )
-        AppBackgroundPreset.DEEP_OCEAN -> Brush.verticalGradient(
-            listOf(Color(0xFF041824), Color(0xFF08283B), Color(0xFF040D14))
-        )
-        AppBackgroundPreset.AMBER_DUSK -> Brush.verticalGradient(
-            listOf(Color(0xFF1A130C), Color(0xFF141822), Color(0xFF070A0F))
-        )
-        AppBackgroundPreset.PURE_VOID -> Brush.verticalGradient(
-            listOf(Color(0xFF030508), Color(0xFF06090F), Color(0xFF020305))
-        )
-    }
-
     val visibleEmails = vm.visibleMessages()
     val groupedStacks = remember(visibleEmails) {
         visibleEmails
             .groupBy { "${it.senderEmail.lowercase()}_${it.timestamp.toLocalDate()}" }
-            .values
             .toList()
     }
+    val active = vm.activeAccount
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -140,102 +283,82 @@ fun GlassMailApp(vm: MailViewModel) {
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    var avatarMenuOpen by remember { mutableStateOf(false) }
-                    Box {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.clickable { avatarMenuOpen = !avatarMenuOpen }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "GM",
-                                    color = accentColor,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Black
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = if (vm.currentDestination == MailDestination.INBOX && vm.selectedCategory != MailCategory.ALL) {
-                                        "Inbox • ${vm.selectedCategory.label}"
-                                    } else {
-                                        vm.currentDestination.label
-                                    },
-                                    color = Color.White,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = vm.syncStatusText.ifBlank {
-                                        vm.accounts.firstOrNull { it.id == vm.activeAccountId }?.email
-                                            ?: "Tap to connect Gmail or Outlook"
-                                    },
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
-                                )
-                            }
+                var avatarMenuOpen by remember { mutableStateOf(false) }
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.clickable {
+                            if (vm.accounts.isEmpty()) vm.screen = AppScreen.LOGIN else avatarMenuOpen = true
                         }
+                    ) {
+                        AccountAvatar(account = active, accentColor = accentColor, size = 40.dp)
+                        Column {
+                            Text(
+                                text = if (vm.currentDestination == MailDestination.INBOX && vm.selectedCategory != MailCategory.ALL) {
+                                    "Inbox • ${vm.selectedCategory.label}"
+                                } else {
+                                    vm.currentDestination.label
+                                },
+                                color = Color.White,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = vm.syncStatusText.ifBlank { active?.email ?: "Tap to connect your email" },
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
-                        androidx.compose.material3.DropdownMenu(
-                            expanded = avatarMenuOpen,
-                            onDismissRequest = { avatarMenuOpen = false },
-                            containerColor = Color(0xFF0E1A26)
-                        ) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Accounts & Add Account", color = Color.White) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Rounded.PersonAdd,
-                                        contentDescription = null,
-                                        tint = accentColor
-                                    )
+                    DropdownMenu(
+                        expanded = avatarMenuOpen,
+                        onDismissRequest = { avatarMenuOpen = false },
+                        containerColor = Color(0xFF0E1A26)
+                    ) {
+                        vm.accounts.forEach { acc ->
+                            DropdownMenuItem(
+                                text = { Text(acc.email, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { AccountAvatar(account = acc, accentColor = accentColor, size = 26.dp) },
+                                trailingIcon = {
+                                    if (acc.id == vm.activeAccountId) {
+                                        Icon(Icons.Rounded.Check, contentDescription = "Active", tint = accentColor)
+                                    }
                                 },
                                 onClick = {
                                     avatarMenuOpen = false
-                                    vm.showAccountSheet = true
-                                }
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Sync & Storage", color = Color.White) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.CloudSync,
-                                        contentDescription = null,
-                                        tint = accentColor
-                                    )
-                                },
-                                onClick = {
-                                    avatarMenuOpen = false
-                                    vm.showSyncStorageSheet = true
-                                }
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Settings", color = Color.White) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.Settings,
-                                        contentDescription = null,
-                                        tint = accentColor
-                                    )
-                                },
-                                onClick = {
-                                    avatarMenuOpen = false
-                                    vm.showSettingsSheet = true
+                                    vm.switchAccount(acc.id)
                                 }
                             )
                         }
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        DropdownMenuItem(
+                            text = { Text("Add account", color = Color.White) },
+                            leadingIcon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = accentColor) },
+                            onClick = {
+                                avatarMenuOpen = false
+                                vm.screen = AppScreen.LOGIN
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sync & Storage", color = Color.White) },
+                            leadingIcon = { Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = accentColor) },
+                            onClick = {
+                                avatarMenuOpen = false
+                                vm.openSettings(SettingsSection.SYNC)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings", color = Color.White) },
+                            leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null, tint = accentColor) },
+                            onClick = {
+                                avatarMenuOpen = false
+                                vm.openSettings()
+                            }
+                        )
                     }
                 }
 
@@ -266,6 +389,7 @@ fun GlassMailApp(vm: MailViewModel) {
                 config = config,
                 accentColor = accentColor,
                 binLidBounceTrigger = vm.binLidBounceTrigger,
+                binAwaitingDrop = vm.activeCrumple != null,
                 onSelectDestination = { vm.currentDestination = it },
                 onSelectCategory = { vm.selectedCategory = it },
                 onBinPositioned = { vm.binCenterInRoot = it },
@@ -277,7 +401,7 @@ fun GlassMailApp(vm: MailViewModel) {
         },
         modifier = Modifier
             .fillMaxSize()
-            .background(backdropBrush)
+            .background(backdropBrush(config.backgroundPreset))
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -298,18 +422,38 @@ fun GlassMailApp(vm: MailViewModel) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text(
-                            text = "No emails in ${vm.currentDestination.label}",
-                            color = TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Pull down to refresh or tap the top-left badge to add Gmail / Outlook.",
-                            color = TextSecondary,
-                            fontSize = 13.sp
-                        )
+                        if (vm.accounts.isEmpty()) {
+                            Text("No inbox connected", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Connect Gmail, Outlook, iCloud or any IMAP account to see your mail here.",
+                                color = TextSecondary,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Button(
+                                onClick = { vm.screen = AppScreen.LOGIN },
+                                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF04131D))
+                            ) {
+                                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Connect your email", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Text(
+                                text = if (vm.isSyncing) "Fetching your mail…" else "No emails in ${vm.currentDestination.label}",
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Pull down to refresh.",
+                                color = TextSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -320,19 +464,21 @@ fun GlassMailApp(vm: MailViewModel) {
                     ) {
                         items(
                             items = groupedStacks,
-                            key = { stack -> stack.first().id }
-                        ) { stack ->
+                            key = { (key, _) -> key }
+                        ) { (_, stack) ->
                             SenderDayStackCard(
                                 messages = stack,
                                 config = config,
                                 accentColor = accentColor,
+                                canFlickStack = { !listState.isScrollInProgress },
                                 onOpenFullEmail = { vm.openFullEmail(it) },
                                 onQuickSummary = { vm.openQuickSummary(it) },
                                 onSlightSwipeLeft = { vm.toggleStar(it) },
-                                onFullSwipeLeft = { vm.moveToBin(it) },
+                                onThrowToBin = { vm.throwToBin(it) },
                                 onSlightSwipeRight = { vm.toggleRead(it) },
                                 onFullSwipeRight = { vm.archiveEmail(it) },
-                                onToggleStar = { vm.toggleStar(it) }
+                                onToggleStar = { vm.toggleStar(it) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                         item {
@@ -354,209 +500,12 @@ fun GlassMailApp(vm: MailViewModel) {
             )
         }
     }
-
-    vm.selectedFullEmail?.let { email ->
-        FullEmailReaderSheet(
-            email = email,
-            accentColor = accentColor,
-            allowLoadImagesOnTap = vm.syncConfig.downloadOlderImagesOnTap,
-            onReply = {
-                vm.selectedFullEmail = null
-                vm.replyTargetEmail = it
-                vm.showComposeSheet = true
-            },
-            onArchive = { vm.archiveEmail(it) },
-            onDelete = { vm.moveToBin(it) },
-            onDismiss = { vm.selectedFullEmail = null }
-        )
-    }
-
-    vm.selectedSummaryEmail?.let { email ->
-        QuickSummarySheet(
-            email = email,
-            accentColor = accentColor,
-            onOpenFull = { vm.openFullEmail(it) },
-            onDismiss = { vm.selectedSummaryEmail = null }
-        )
-    }
-
-    if (vm.showSettingsSheet) {
-        PhoneStyleSettingsSheet(
-            config = config,
-            accentColor = accentColor,
-            onUpdateConfig = { vm.updateThemeConfig(it) },
-            onDismiss = { vm.showSettingsSheet = false }
-        )
-    }
-
-    if (vm.showSyncStorageSheet) {
-        SyncStorageSettingsSheet(
-            config = vm.syncConfig,
-            usedStorageMb = vm.usedStorageMb,
-            accentColor = accentColor,
-            onUpdateConfig = { vm.updateSyncConfig(it) },
-            onClearCache = { vm.clearLocalCache() },
-            onDismiss = { vm.showSyncStorageSheet = false }
-        )
-    }
-
-    if (vm.showAccountSheet) {
-        AccountConnectDialogSheet(
-            accounts = vm.accounts,
-            activeAccountId = vm.activeAccountId,
-            accentColor = accentColor,
-            onConnectAccount = { vm.connectAccount(it) },
-            onSwitchAccount = { vm.switchAccount(it) },
-            onDismiss = { vm.showAccountSheet = false }
-        )
-    }
-
-    if (vm.showComposeSheet) {
-        SimpleComposeSheet(
-            replyTo = vm.replyTargetEmail,
-            accentColor = accentColor,
-            onSend = { to, sub, body ->
-                vm.sendDraftOrReply(to, sub, body)
-                vm.showComposeSheet = false
-            },
-            onDismiss = { vm.showComposeSheet = false }
-        )
-    }
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun AccountConnectDialogSheet(
-    accounts: List<ConnectedAccount>,
-    activeAccountId: String,
-    accentColor: Color,
-    onConnectAccount: (ConnectedAccount) -> Unit,
-    onSwitchAccount: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var provider by remember { mutableStateOf("Gmail") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var customHost by remember { mutableStateOf("imap.gmail.com") }
-
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0C1620)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("Accounts & Providers", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-
-            accounts.forEach { acc ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .opticalGlass(
-                            shape = RoundedCornerShape(14.dp),
-                            baseColor = if (acc.id == activeAccountId) Color(0xFF162C3E) else Color(0xFF101C27),
-                            glassOpacity = 0.9f,
-                            refractionEnabled = true,
-                            glowIntensity = 0.15f,
-                            isHighlighted = acc.id == activeAccountId,
-                            accentColor = accentColor
-                        )
-                        .clickable {
-                            onSwitchAccount(acc.id)
-                            onDismiss()
-                        }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(acc.displayName, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(acc.email, color = TextSecondary, fontSize = 12.sp)
-                    }
-                    if (acc.id == activeAccountId) {
-                        Text("Active", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Gmail", "Outlook", "iCloud", "Custom").forEach { p ->
-                    androidx.compose.material3.FilterChip(
-                        selected = provider == p,
-                        onClick = {
-                            provider = p
-                            customHost = when (p) {
-                                "Gmail" -> "imap.gmail.com"
-                                "Outlook" -> "outlook.office365.com"
-                                "iCloud" -> "imap.mail.me.com"
-                                else -> customHost
-                            }
-                        },
-                        label = { Text(p, fontSize = 12.sp) }
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email address") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text(if (provider == "Gmail") "Gmail App Password" else "Password / App Password") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (provider == "Custom") {
-                OutlinedTextField(
-                    value = customHost,
-                    onValueChange = { customHost = it },
-                    label = { Text("IMAP Host") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            androidx.compose.material3.Button(
-                onClick = {
-                    if (email.isNotBlank() && password.isNotBlank()) {
-                        onConnectAccount(
-                            ConnectedAccount(
-                                id = email.trim().lowercase(),
-                                displayName = provider,
-                                email = email.trim(),
-                                passwordOrToken = password.trim(),
-                                imapHost = customHost.trim()
-                            )
-                        )
-                    }
-                },
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color(0xFF04131D)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Connect & Sync Full History", fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(14.dp))
-        }
-    }
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun SimpleComposeSheet(
-    replyTo: com.leumas.glassmail.model.EmailMessage?,
+    replyTo: EmailMessage?,
     accentColor: Color,
     onSend: (String, String, String) -> Unit,
     onDismiss: () -> Unit
@@ -604,9 +553,9 @@ private fun SimpleComposeSheet(
                 minLines = 4,
                 modifier = Modifier.fillMaxWidth()
             )
-            androidx.compose.material3.Button(
+            Button(
                 onClick = { onSend(to, subject, body) },
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                colors = ButtonDefaults.buttonColors(
                     containerColor = accentColor,
                     contentColor = Color(0xFF04131D)
                 ),

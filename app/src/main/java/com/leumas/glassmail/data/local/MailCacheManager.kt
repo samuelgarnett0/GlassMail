@@ -19,6 +19,10 @@ import java.time.format.DateTimeFormatter
  */
 class MailCacheManager(private val context: Context) {
 
+    private companion object {
+        const val CACHE_FORMAT_VERSION = 2
+    }
+
     private val cacheDir: File by lazy {
         File(context.filesDir, "glassmail_cache").apply { mkdirs() }
     }
@@ -81,6 +85,8 @@ class MailCacheManager(private val context: Context) {
                             subject = o.optString("subject", "(No Subject)"),
                             preview = o.optString("preview", ""),
                             body = o.optString("body", ""),
+                            htmlBody = o.optString("htmlBody", "").ifBlank { null },
+                            accountEmail = o.optString("accountEmail", ""),
                             timestamp = runCatching {
                                 LocalDateTime.parse(o.getString("timestamp"), formatter)
                             }.getOrElse { LocalDateTime.now() },
@@ -108,7 +114,19 @@ class MailCacheManager(private val context: Context) {
     ): List<EmailMessage> = withContext(Dispatchers.IO) {
         val existing = loadCachedEmails(accountId).associateBy { it.id }.toMutableMap()
         for (msg in incoming) {
-            existing[msg.id] = msg
+            val local = existing[msg.id]
+            // Keep what the user did on this device (binned, archived, read, starred) when the server
+            // sends the same message again, e.g. during a re-sync.
+            existing[msg.id] = if (local == null) {
+                msg
+            } else {
+                msg.copy(
+                    destination = local.destination,
+                    isUnread = msg.isUnread && local.isUnread,
+                    isStarred = msg.isStarred || local.isStarred,
+                    isDraft = local.isDraft
+                )
+            }
         }
         val merged = existing.values.sortedByDescending { it.timestamp }
         saveEmailsWithLimit(accountId, merged, config.storageLimitMb)
@@ -136,6 +154,8 @@ class MailCacheManager(private val context: Context) {
                 put("subject", msg.subject)
                 put("preview", msg.preview)
                 put("body", msg.body)
+                msg.htmlBody?.let { put("htmlBody", it) }
+                put("accountEmail", msg.accountEmail)
                 put("timestamp", msg.timestamp.format(formatter))
                 put("isUnread", msg.isUnread)
                 put("isStarred", msg.isStarred)
@@ -160,10 +180,29 @@ class MailCacheManager(private val context: Context) {
         return currentCacheSizeBytes() / (1024f * 1024f)
     }
 
+    /**
+     * Cache format 2 stores each email's HTML. Caches from older builds only have flattened text,
+     * so reset the sync watermarks once: the next sync re-downloads them (keeping local state).
+     */
+    suspend fun migrateIfNeeded() = withContext(Dispatchers.IO) {
+        val marker = File(cacheDir, "format_version")
+        val current = runCatching { marker.readText().trim().toInt() }.getOrDefault(1)
+        if (current < CACHE_FORMAT_VERSION) {
+            cacheDir.listFiles()?.filter { it.name.startsWith("watermark_") }?.forEach { it.delete() }
+            marker.writeText(CACHE_FORMAT_VERSION.toString())
+        }
+    }
+
+    suspend fun deleteAccountCache(accountId: String) = withContext(Dispatchers.IO) {
+        accountFile(accountId).delete()
+        watermarkFile(accountId).delete()
+    }
+
     suspend fun clearAllCache() = withContext(Dispatchers.IO) {
         cacheDir.deleteRecursively()
         cacheDir.mkdirs()
         imageCacheDir.mkdirs()
+        File(cacheDir, "format_version").writeText(CACHE_FORMAT_VERSION.toString())
     }
 
     private fun pruneOldestImages(keepCount: Int) {

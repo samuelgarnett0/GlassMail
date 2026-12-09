@@ -2,7 +2,6 @@ package com.leumas.glassmail.data.remote
 
 import com.leumas.glassmail.data.local.MailCacheManager
 import com.leumas.glassmail.model.EmailMessage
-import com.leumas.glassmail.model.ImageAutoDownloadThreshold
 import com.leumas.glassmail.model.MailCategory
 import com.leumas.glassmail.model.MailDestination
 import com.leumas.glassmail.model.SyncStorageConfig
@@ -15,11 +14,13 @@ import jakarta.mail.Part
 import jakarta.mail.Session
 import jakarta.mail.UIDFolder
 import jakarta.mail.internet.InternetAddress
+import jakarta.mail.internet.MimePart
+import com.leumas.glassmail.domain.EmailHtmlFormatter
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import java.util.Properties
 
 data class SyncProgressReport(
@@ -34,11 +35,38 @@ data class SyncProgressReport(
  *    into MailCacheManager so everything is saved locally.
  * 2. On subsequent fetches / pull-to-refresh, checks UIDs > highestSyncedUid so only brand-new
  *    emails are downloaded (sub-second refresh).
- * 3. Respects the user's image age threshold (default: 3 months) before downloading inline/remote images.
+ * 3. Keeps each email's HTML (with inline images embedded) so the reader shows it as designed.
+ *    Remote images are only loaded by the reader according to the user's image age threshold.
  */
 class HistoricImapSyncEngine(
     private val cacheManager: MailCacheManager
 ) {
+
+    /** Logs in and out again so the sign-in screen can report bad passwords before saving anything. */
+    suspend fun testLogin(
+        email: String,
+        passwordOrToken: String,
+        imapHost: String,
+        imapPort: Int = 993
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val store = Session.getInstance(imapProps(imapHost, imapPort, useOAuth2 = false)).getStore("imaps")
+            store.connect(imapHost, imapPort, email, passwordOrToken)
+            store.close()
+        }
+    }
+
+    private fun imapProps(imapHost: String, imapPort: Int, useOAuth2: Boolean) = Properties().apply {
+        put("mail.store.protocol", "imaps")
+        put("mail.imaps.host", imapHost)
+        put("mail.imaps.port", imapPort.toString())
+        put("mail.imaps.ssl.enable", "true")
+        put("mail.imaps.connectiontimeout", "12000")
+        put("mail.imaps.timeout", "20000")
+        if (useOAuth2) {
+            put("mail.imaps.auth.mechanisms", "XOAUTH2")
+        }
+    }
 
     suspend fun syncAccount(
         accountId: String,
@@ -51,19 +79,7 @@ class HistoricImapSyncEngine(
         onBatchReady: suspend (List<EmailMessage>, SyncProgressReport) -> Unit
     ): Result<SyncProgressReport> = withContext(Dispatchers.IO) {
         runCatching {
-            val props = Properties().apply {
-                put("mail.store.protocol", "imaps")
-                put("mail.imaps.host", imapHost)
-                put("mail.imaps.port", imapPort.toString())
-                put("mail.imaps.ssl.enable", "true")
-                put("mail.imaps.connectiontimeout", "12000")
-                put("mail.imaps.timeout", "20000")
-                if (useOAuth2) {
-                    put("mail.imaps.auth.mechanisms", "XOAUTH2")
-                }
-            }
-
-            val session = Session.getInstance(props)
+            val session = Session.getInstance(imapProps(imapHost, imapPort, useOAuth2))
             val store = session.getStore("imaps")
             store.connect(imapHost, imapPort, email, passwordOrToken)
 
@@ -91,6 +107,7 @@ class HistoricImapSyncEngine(
                                 uidFolder = uidFolder,
                                 messages = newMessages,
                                 accountId = accountId,
+                                accountEmail = email,
                                 config = config
                             )
                             val updatedList = cacheManager.upsertEmails(accountId, parsed.emails, config)
@@ -116,6 +133,7 @@ class HistoricImapSyncEngine(
                                 uidFolder = uidFolder,
                                 messages = slice,
                                 accountId = accountId,
+                                accountEmail = email,
                                 config = config
                             )
                             if (parsed.maxUid > maxSeenUid) {
@@ -174,6 +192,7 @@ class HistoricImapSyncEngine(
         uidFolder: UIDFolder?,
         messages: Array<Message>,
         accountId: String,
+        accountEmail: String,
         config: SyncStorageConfig
     ): ParsedBatch {
         val profile = FetchProfile().apply {
@@ -208,14 +227,18 @@ class HistoricImapSyncEngine(
                 now
             }
 
-            val ageDays = ChronoUnit.DAYS.between(timestamp, now).coerceAtLeast(0L)
-            val shouldDownloadImages = shouldFetchImagesForAge(ageDays, config.imageAgeThreshold)
-
-            val rawText = extractBodyText(msg, includeRemoteImages = shouldDownloadImages)
-            val cleanPreview = rawText
+            val content = runCatching { extractContent(msg) }.getOrDefault(BodyContent(null, null))
+            val html = content.html?.takeIf { it.isNotBlank() }
+            val text = when {
+                !content.plain.isNullOrBlank() -> EmailHtmlFormatter.cleanText(content.plain)
+                html != null -> EmailHtmlFormatter.htmlToText(html)
+                else -> ""
+            }
+            val previewSource = if (html != null) EmailHtmlFormatter.htmlToText(html) else text
+            val cleanPreview = previewSource
                 .replace(Regex("\\s+"), " ")
                 .trim()
-                .take(120)
+                .take(140)
 
             val isUnread = !msg.isSet(Flags.Flag.SEEN)
             val isStarred = msg.isSet(Flags.Flag.FLAGGED)
@@ -226,8 +249,10 @@ class HistoricImapSyncEngine(
                     senderName = senderName,
                     senderEmail = senderEmail,
                     subject = msg.subject ?: "(No Subject)",
+                    accountEmail = accountEmail,
                     preview = cleanPreview,
-                    body = rawText.ifBlank { cleanPreview },
+                    body = text.ifBlank { cleanPreview },
+                    htmlBody = html,
                     timestamp = timestamp,
                     isUnread = isUnread,
                     isStarred = isStarred,
@@ -240,77 +265,55 @@ class HistoricImapSyncEngine(
         return ParsedBatch(emails = out, maxUid = maxUid)
     }
 
-    private fun shouldFetchImagesForAge(
-        ageDays: Long,
-        threshold: ImageAutoDownloadThreshold
-    ): Boolean {
-        return when (threshold) {
-            ImageAutoDownloadThreshold.ALWAYS -> true
-            ImageAutoDownloadThreshold.NEVER -> false
-            else -> ageDays <= threshold.maxAgeDays
-        }
-    }
+    private data class BodyContent(val plain: String?, val html: String?)
 
-    private fun extractBodyText(part: Part, includeRemoteImages: Boolean): String {
-        return runCatching {
+    /**
+     * Walks the MIME tree and keeps the best plain-text and HTML alternatives.
+     * Inline images (`cid:` references) are embedded as data URIs so they display offline.
+     */
+    private fun extractContent(part: Part): BodyContent {
+        var plain: String? = null
+        var html: String? = null
+        val inlineImages = HashMap<String, String>()
+
+        fun walk(p: Part) {
             when {
-                part.isMimeType("text/plain") -> {
-                    part.content?.toString().orEmpty()
+                p.isMimeType("text/html") && !isAttachment(p) -> {
+                    if (html == null) html = p.content?.toString()
                 }
-                part.isMimeType("text/html") -> {
-                    val html = part.content?.toString().orEmpty()
-                    val imageUrls = if (includeRemoteImages) {
-                        Regex("<img[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
-                            .findAll(html)
-                            .mapNotNull { it.groupValues.getOrNull(1) }
-                            .filter { it.startsWith("http", ignoreCase = true) }
-                            .distinct()
-                            .toList()
-                    } else {
-                        emptyList()
-                    }
-
-                    val stripped = html
-                        .replace(Regex("<style[^>]*>.*?</style>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
-                        .replace(Regex("<script[^>]*>.*?</script>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
-                        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-                        .replace(Regex("</p>", RegexOption.IGNORE_CASE), "\n\n")
-                        .replace(Regex("<[^>]+>"), " ")
-                        .replace("&nbsp;", " ")
-                        .replace("&amp;", "&")
-                        .replace("&lt;", "<")
-                        .replace("&gt;", ">")
-                        .replace(Regex("[ \\t]+"), " ")
-                        .replace(Regex("\\n{3,}"), "\n\n")
-                        .trim()
-
-                    if (imageUrls.isNotEmpty()) {
-                        stripped + "\n\n[IMAGES]\n" + imageUrls.joinToString("\n")
-                    } else {
-                        stripped
-                    }
+                p.isMimeType("text/plain") && !isAttachment(p) -> {
+                    if (plain == null) plain = p.content?.toString()
                 }
-                part.isMimeType("multipart/*") -> {
-                    val mp = part.content as Multipart
-                    var plainFallback = ""
-                    for (i in 0 until mp.count) {
-                        val bp = mp.getBodyPart(i)
-                        if (bp.isMimeType("text/html")) {
-                            val htmlRes = extractBodyText(bp, includeRemoteImages)
-                            if (htmlRes.isNotBlank()) return htmlRes
-                        } else if (bp.isMimeType("text/plain") && plainFallback.isBlank()) {
-                            plainFallback = extractBodyText(bp, includeRemoteImages)
-                        } else if (bp.isMimeType("multipart/*")) {
-                            val nested = extractBodyText(bp, includeRemoteImages)
-                            if (nested.isNotBlank()) return nested
+                p.isMimeType("multipart/*") -> {
+                    val mp = p.content as Multipart
+                    for (i in 0 until mp.count) walk(mp.getBodyPart(i))
+                }
+                p.isMimeType("message/rfc822") -> Unit
+                p.isMimeType("image/*") && p is MimePart -> {
+                    val cid = p.contentID?.trim()?.removePrefix("<")?.removeSuffix(">")
+                    if (cid != null && p.size in 1..400_000) {
+                        runCatching {
+                            val bytes = p.inputStream.use { it.readBytes() }
+                            val type = p.contentType.substringBefore(";").trim().lowercase()
+                            inlineImages[cid] = "data:$type;base64," + Base64.getEncoder().encodeToString(bytes)
                         }
                     }
-                    plainFallback
                 }
-                else -> ""
             }
-        }.getOrDefault("")
+        }
+        walk(part)
+
+        var finalHtml = html
+        if (finalHtml != null && inlineImages.isNotEmpty()) {
+            for ((cid, dataUri) in inlineImages) {
+                finalHtml = finalHtml!!.replace("cid:$cid", dataUri, ignoreCase = true)
+            }
+        }
+        return BodyContent(plain, finalHtml)
     }
+
+    private fun isAttachment(p: Part): Boolean =
+        Part.ATTACHMENT.equals(p.disposition, ignoreCase = true)
 
     private fun inferCategory(senderEmail: String, subject: String): MailCategory {
         val text = "${senderEmail.lowercase()} ${subject.lowercase()}"
