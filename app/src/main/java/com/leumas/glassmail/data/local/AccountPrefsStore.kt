@@ -62,6 +62,7 @@ object AccountPrefsStore {
                     put("smtpPort", acc.smtpPort)
                     put("useOAuth2", acc.useOAuth2)
                     acc.avatarPath?.let { put("avatarPath", it) }
+                    acc.nickname?.let { put("nickname", it) }
                 }
             )
         }
@@ -105,6 +106,13 @@ object AccountPrefsStore {
             put("weeklySectionWeeks", theme.weeklySectionWeeks)
             put("monthlySectionMonths", theme.monthlySectionMonths)
             put("collapseOlderSections", theme.collapseOlderSections)
+            put("gridColumns", theme.gridColumns.name)
+            put("cardDensity", theme.cardDensity.name)
+            put("showSenderLogo", theme.showSenderLogo)
+            put("showLogoWatermark", theme.showLogoWatermark)
+            put("showKeyInfo", theme.showKeyInfo)
+            put("binOnRight", theme.binOnRight)
+            put("lastSeenChangelog", theme.lastSeenChangelog)
         }
         context.accountDataStore.edit { it[KEY_THEME_JSON] = o.toString() }
     }
@@ -137,7 +145,8 @@ object AccountPrefsStore {
                 smtpHost = o.optString("smtpHost", ""),
                 smtpPort = o.optInt("smtpPort", 587),
                 useOAuth2 = o.optBoolean("useOAuth2", false),
-                avatarPath = o.optString("avatarPath", "").ifBlank { null }
+                avatarPath = o.optString("avatarPath", "").ifBlank { null },
+                nickname = o.optString("nickname", "").ifBlank { null }
             )
         }
     }
@@ -181,7 +190,14 @@ object AccountPrefsStore {
             dailySectionDays = o.optInt("dailySectionDays", d.dailySectionDays),
             weeklySectionWeeks = o.optInt("weeklySectionWeeks", d.weeklySectionWeeks),
             monthlySectionMonths = o.optInt("monthlySectionMonths", d.monthlySectionMonths),
-            collapseOlderSections = o.optBoolean("collapseOlderSections", d.collapseOlderSections)
+            collapseOlderSections = o.optBoolean("collapseOlderSections", d.collapseOlderSections),
+            gridColumns = o.enumOr("gridColumns", d.gridColumns),
+            cardDensity = o.enumOr("cardDensity", d.cardDensity),
+            showSenderLogo = o.optBoolean("showSenderLogo", d.showSenderLogo),
+            showLogoWatermark = o.optBoolean("showLogoWatermark", d.showLogoWatermark),
+            showKeyInfo = o.optBoolean("showKeyInfo", d.showKeyInfo),
+            binOnRight = o.optBoolean("binOnRight", d.binOnRight),
+            lastSeenChangelog = o.optString("lastSeenChangelog", d.lastSeenChangelog)
         )
     }
 

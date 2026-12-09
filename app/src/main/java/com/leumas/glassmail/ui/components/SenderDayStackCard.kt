@@ -76,6 +76,7 @@ import com.leumas.glassmail.domain.EmailInfoExtractor
 import com.leumas.glassmail.domain.SenderBrandResolver
 import com.leumas.glassmail.model.EmailMessage
 import com.leumas.glassmail.model.GlassStyleMode
+import com.leumas.glassmail.model.CardDensity
 import com.leumas.glassmail.model.GlassThemeConfig
 import com.leumas.glassmail.model.MailDestination
 import com.leumas.glassmail.model.SwipeLayout
@@ -161,8 +162,18 @@ fun SenderDayStackCard(
         brandColor = if (isSpam) brandColor else lerp(brandColor, Color.Black, 0.4f * daylight * brandColor.luminance())
     )
 
-    val keyPills = remember(activeEmail.id, activeEmail.subject, activeEmail.body) {
-        EmailInfoExtractor.extractPills(activeEmail.subject, activeEmail.body)
+    val keyPills = remember(activeEmail.id, activeEmail.subject, activeEmail.body, config.showKeyInfo) {
+        if (!config.showKeyInfo) {
+            emptyList()
+        } else {
+            EmailInfoExtractor.extractPills(
+                activeEmail.subject,
+                activeEmail.body,
+                maxPills = if (config.cardDensity == CardDensity.COMPACT) 1 else 2,
+                html = activeEmail.htmlBody,
+                senderEmail = activeEmail.senderEmail
+            )
+        }
     }
 
     var cardWidthPx by remember { mutableIntStateOf(1) }
@@ -279,17 +290,19 @@ fun SenderDayStackCard(
 
         if (absRatio > 0.04f && !isDealing) {
             val isPullingRight = swipeRatio > 0f
+            // Pulling towards the Bin side: star (short) / bin (long). The other way: read / archive.
+            val towardBin = isPullingRight == config.binOnRight
             val browseTarget = safeIndex + if (isPullingRight) -1 else 1
             val canBrowse = browseTarget in messages.indices
             val stageColor = when {
-                currentStage == SwipeStage.FULL && !isPullingRight -> Color(0xFFFF5C7A)
+                currentStage == SwipeStage.FULL && towardBin -> Color(0xFFFF5C7A)
                 currentStage == SwipeStage.FULL -> Color(0xFF56E39F)
                 currentStage == SwipeStage.BROWSE -> if (canBrowse) accentColor else TextSecondary
                 else -> brand.brandColor
             }
             val stageLabel = when (currentStage) {
-                SwipeStage.FULL -> if (isPullingRight) "Archive" else "Bin it"
-                SwipeStage.QUICK -> if (isPullingRight) {
+                SwipeStage.FULL -> if (towardBin) "Bin it" else "Archive"
+                SwipeStage.QUICK -> if (!towardBin) {
                     if (activeEmail.isUnread) "Mark Read" else "Mark Unread"
                 } else {
                     if (activeEmail.isStarred) "Unstar" else "Star"
@@ -301,17 +314,17 @@ fun SenderDayStackCard(
                 }
                 SwipeStage.NONE -> when {
                     layout != SwipeLayout.TWO_STAGE && messages.size > 1 -> if (isPullingRight) "Previous" else "Next"
-                    layout == SwipeLayout.BROWSE_AND_FULL -> if (isPullingRight) "Archive" else "Bin it"
-                    isPullingRight -> if (activeEmail.isUnread) "Mark Read" else "Mark Unread"
+                    layout == SwipeLayout.BROWSE_AND_FULL -> if (towardBin) "Bin it" else "Archive"
+                    !towardBin -> if (activeEmail.isUnread) "Mark Read" else "Mark Unread"
                     else -> if (activeEmail.isStarred) "Unstar" else "Star"
                 }
             }
             val stageIcon = when {
-                currentStage == SwipeStage.FULL && isPullingRight -> Icons.Outlined.Archive
+                currentStage == SwipeStage.FULL && !towardBin -> Icons.Outlined.Archive
                 currentStage == SwipeStage.FULL -> Icons.Outlined.DeleteOutline
                 currentStage == SwipeStage.BROWSE || (currentStage == SwipeStage.NONE && layout != SwipeLayout.TWO_STAGE && messages.size > 1) ->
                     if (isPullingRight) Icons.AutoMirrored.Rounded.ArrowBack else Icons.AutoMirrored.Rounded.ArrowForward
-                isPullingRight -> Icons.Outlined.MarkEmailRead
+                !towardBin -> Icons.Outlined.MarkEmailRead
                 else -> Icons.Rounded.Star
             }
             val strong = currentStage == SwipeStage.FULL
@@ -460,11 +473,12 @@ fun SenderDayStackCard(
                         onDragEnd = {
                             val ratio = dragOffsetX.value / cardWidthPx.toFloat().coerceAtLeast(1f)
                             val pullingRight = ratio > 0f
+                            val towardBin = pullingRight == config.binOnRight
                             lastHapticStage = 0
                             when (stageFor(ratio)) {
                                 SwipeStage.FULL -> scope.launch {
                                     if (config.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (pullingRight) {
+                                    if (!towardBin) {
                                         onFullSwipeRight(activeEmail)
                                     } else {
                                         onThrowToBin(
@@ -479,7 +493,7 @@ fun SenderDayStackCard(
                                     dragOffsetX.snapTo(0f)
                                 }
                                 SwipeStage.QUICK -> scope.launch {
-                                    if (pullingRight) onSlightSwipeRight(activeEmail) else onSlightSwipeLeft(activeEmail)
+                                    if (!towardBin) onSlightSwipeRight(activeEmail) else onSlightSwipeLeft(activeEmail)
                                     dragOffsetX.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
                                 }
                                 SwipeStage.BROWSE -> dealSideways(if (pullingRight) -1 else 1)
@@ -529,7 +543,7 @@ fun SenderDayStackCard(
             }
 
             // Large faded brand mark on the right of the card.
-            Box(
+            if (config.showLogoWatermark) Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 10.dp)
@@ -561,19 +575,27 @@ fun SenderDayStackCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(
+                        horizontal = 14.dp,
+                        vertical = when (config.cardDensity) {
+                            CardDensity.COMPACT -> 9.dp
+                            CardDensity.COMFORTABLE -> 13.dp
+                            CardDensity.SPACIOUS -> 16.dp
+                        }
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (config.cardDensity == CardDensity.COMPACT) 4.dp else 6.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SenderAvatar(
-                        logoUrl = if (showLogo) logoUrl else null,
-                        badge = brand.shortBadge,
-                        brandColor = brand.brandColor,
-                        size = 38.dp,
-                        onLogoError = { logoFailed = true }
-                    )
-
-                    Spacer(Modifier.width(10.dp))
+                    if (config.showSenderLogo) {
+                        SenderAvatar(
+                            logoUrl = if (showLogo) logoUrl else null,
+                            badge = brand.shortBadge,
+                            brandColor = brand.brandColor,
+                            size = if (config.cardDensity == CardDensity.COMPACT) 32.dp else 38.dp,
+                            onLogoError = { logoFailed = true }
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -647,12 +669,13 @@ fun SenderDayStackCard(
                     }
                 }
 
-                if (activeEmail.preview.isNotBlank()) {
+                val previewLines = config.cardDensity.previewLines
+                if (previewLines > 0 && activeEmail.preview.isNotBlank()) {
                     Text(
                         text = activeEmail.preview,
                         color = TextSecondary,
                         fontSize = 12.sp,
-                        maxLines = 2,
+                        maxLines = previewLines,
                         overflow = TextOverflow.Ellipsis,
                         lineHeight = 16.sp
                     )
@@ -686,16 +709,7 @@ fun SenderDayStackCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         keyPills.forEach { pill ->
-                            val pillTint = if (pill.isUrgent) brand.brandColor else accentColor
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(pillTint.copy(alpha = 0.16f))
-                                    .border(0.8.dp, pillTint.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(pill.label, color = pillTint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                            KeyInfoPill(pill, tint = if (pill.isUrgent) brand.brandColor else accentColor)
                         }
                     }
                 }

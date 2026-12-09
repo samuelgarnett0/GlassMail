@@ -1,8 +1,29 @@
 package com.leumas.glassmail.domain
 
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.Month
+import java.time.temporal.TemporalAdjusters
+
+/** What tapping a key info pill does. */
+sealed class PillAction {
+    data class OpenUrl(val url: String) : PillAction()
+    data class Copy(val text: String) : PillAction()
+    data class Call(val number: String) : PillAction()
+    data class AddToCalendar(
+        val title: String,
+        val start: LocalDateTime,
+        val allDay: Boolean,
+        val durationMinutes: Int = 60
+    ) : PillAction()
+}
+
 data class ExtractedKeyPill(
     val label: String,
-    val isUrgent: Boolean = false
+    val isUrgent: Boolean = false,
+    val action: PillAction? = null
 )
 
 /**
@@ -19,7 +40,13 @@ object EmailInfoExtractor {
         """(?i)\b(out for delivery|arriving (?:today|tomorrow|on \w+day)|delivered today|has been delivered|estimated delivery[^.,\n]{0,24})"""
     )
     private val trackingRegex = Regex(
-        """(?i)\b(?:tracking(?:\s*(?:no|number|#|:))?|parcel\s*id)\s*[:#-]?\s*([A-Z0-9]{8,22})\b"""
+        """(?i)\b(?:tracking(?:\s*(?:no|number|ref(?:erence)?|id|#|:))?|parcel\s*(?:id|number|no)|consignment(?:\s*(?:no|number))?)\s*(?:is)?\s*[:#-]?\s*([A-Z0-9]{8,22})\b"""
+    )
+    /** Well-known tracking number shapes that need no "tracking" keyword. */
+    private val carrierRefRegex = Regex("""\b([A-Z]{2}\d{9}GB|1Z[0-9A-Z]{16})\b""")
+    private val hrefRegex = Regex("""(?i)href\s*=\s*["'](https?://[^"'\s]+)["']""")
+    private val phoneRegex = Regex(
+        """(?i)\b(?:call|phone|tel|telephone|ring|contact|helpline|mobile|whatsapp)\b[^\n\d+]{0,30}((?:\+\d{1,3}[\s-]?)?\(?0?\d{2,5}\)?[\s-]?\d{3,4}[\s-]?\d{3,4})"""
     )
     private val codeRegex = Regex(
         """(?i)\b(?:code|otp|passcode|verification code|pin)\s*(?:is|:|-)?\s*(\d{4,8})\b"""
@@ -122,30 +149,53 @@ object EmailInfoExtractor {
         return best?.second
     }
 
-    fun extractPills(subject: String, body: String, maxPills: Int = 2): List<ExtractedKeyPill> {
+    fun extractPills(
+        subject: String,
+        body: String,
+        maxPills: Int = 2,
+        html: String? = null,
+        senderEmail: String = "",
+        now: LocalDateTime = LocalDateTime.now()
+    ): List<ExtractedKeyPill> {
         val combined = "$subject\n$body"
+        val trackingRef = trackingRegex.find(combined)?.groupValues?.get(1)?.uppercase()?.takeIf { r -> r.any { it.isDigit() } }
+            ?: carrierRefRegex.find(combined)?.groupValues?.get(1)
+        val trackingUrl = trackingLink(html, trackingRef, "$senderEmail $combined")
+        val trackAction = trackingUrl?.let { PillAction.OpenUrl(it) }
         val pills = mutableListOf<ExtractedKeyPill>()
         fun add(p: ExtractedKeyPill?) {
             if (p != null && pills.size < maxPills && pills.none { it.label.equals(p.label, ignoreCase = true) }) pills.add(p)
         }
 
-        codeRegex.find(combined)?.let { m -> add(ExtractedKeyPill("Code ${m.groupValues[1]}", isUrgent = true)) }
+        codeRegex.find(combined)?.let { m ->
+            add(ExtractedKeyPill("Code ${m.groupValues[1]}", isUrgent = true, action = PillAction.Copy(m.groupValues[1])))
+        }
 
         deliveryWindowRegex.find(combined)?.let { m ->
-            add(ExtractedKeyPill("Slot ${m.groupValues[1].trim()}–${m.groupValues[2].trim()}", isUrgent = true))
+            add(ExtractedKeyPill("Slot ${m.groupValues[1].trim()}–${m.groupValues[2].trim()}", isUrgent = true, action = trackAction))
         }
         arrivingRegex.find(combined)?.let { m ->
-            add(ExtractedKeyPill(m.groupValues[1].trim().replaceFirstChar { it.uppercase() }, isUrgent = true))
+            add(ExtractedKeyPill(m.groupValues[1].trim().replaceFirstChar { it.uppercase() }, isUrgent = true, action = trackAction))
         }
 
         appointmentRegex.find(combined)?.let { m ->
             val what = m.groupValues[1].replaceFirstChar { it.uppercase() }
             val day = m.groupValues[2].take(3).replaceFirstChar { it.uppercase() }
             val time = m.groupValues[3].replace(" ", "").lowercase()
-            add(ExtractedKeyPill("$what $day $time", isUrgent = true))
+            val start = nextWeekdayAt(now, m.groupValues[2], m.groupValues[3])
+            add(
+                ExtractedKeyPill(
+                    "$what $day $time",
+                    isUrgent = true,
+                    action = start?.let { PillAction.AddToCalendar(subject.ifBlank { what }, it, allDay = false) }
+                )
+            )
         }
 
-        add(describeMoney(combined))
+        describeMoney(combined)?.let { pill ->
+            val amount = Regex("""[£$€][\d,.]+k?""").find(pill.label)?.value
+            add(if (amount != null) pill.copy(action = PillAction.Copy(amount)) else pill)
+        }
 
         dueDateRegex.find(combined)?.let { m ->
             val verb = m.value.trim().substringBefore(' ').lowercase()
@@ -155,17 +205,89 @@ object EmailInfoExtractor {
                 verb.startsWith("end") -> "Ends"
                 else -> "Due"
             }
-            add(ExtractedKeyPill("$label ${prettyDate(m.groupValues[1])}", isUrgent = label == "Due"))
+            val date = parseDayMonth(m.groupValues[1], now.toLocalDate())
+            add(
+                ExtractedKeyPill(
+                    "$label ${prettyDate(m.groupValues[1])}",
+                    isUrgent = label == "Due",
+                    action = date?.let { PillAction.AddToCalendar("$label: ${subject.ifBlank { label }}", it.atStartOfDay(), allDay = true) }
+                )
+            )
         }
 
-        trackingRegex.find(combined)?.let { m ->
-            val ref = m.groupValues[1].uppercase()
-            if (ref.any { it.isDigit() }) {
-                add(ExtractedKeyPill("Track ${if (ref.length > 10) "…${ref.takeLast(8)}" else ref}"))
-            }
+        if (trackingRef != null) {
+            add(
+                ExtractedKeyPill(
+                    "Track ${if (trackingRef.length > 10) "…${trackingRef.takeLast(8)}" else trackingRef}",
+                    action = trackAction ?: PillAction.Copy(trackingRef)
+                )
+            )
+        } else if (trackingUrl != null && pills.none { it.action == trackAction }) {
+            add(ExtractedKeyPill("Track parcel", action = trackAction))
+        }
+
+        phoneRegex.find(combined)?.let { m ->
+            val number = m.groupValues[1].trim()
+            val digits = number.count { it.isDigit() }
+            if (digits in 10..13) add(ExtractedKeyPill("Call $number", action = PillAction.Call(number.filter { it.isDigit() || it == '+' })))
         }
 
         return pills
+    }
+
+    /**
+     * Where to track a parcel: a tracking link inside the email if there is one (most retailers include it),
+     * else the carrier's own tracking page for the reference, else a universal tracker.
+     */
+    fun trackingLink(html: String?, ref: String?, context: String): String? {
+        html?.let { h ->
+            hrefRegex.findAll(h).map { it.groupValues[1].replace("&amp;", "&") }
+                .firstOrNull { url -> Regex("(?i)track|parcel|shipment|delivery-status|orderstatus").containsMatchIn(url) && !url.contains("unsubscribe", true) }
+                ?.let { return it }
+        }
+        if (ref == null) return null
+        val c = context.lowercase()
+        return when {
+            ref.matches(Regex("[A-Z]{2}\\d{9}GB")) || "royalmail" in c || "royal mail" in c ->
+                "https://www.royalmail.com/track-your-item#/tracking-results/$ref"
+            ref.startsWith("1Z") || "ups.com" in c -> "https://www.ups.com/track?tracknum=$ref"
+            "evri" in c || "hermes" in c -> "https://www.evri.com/track/parcel/$ref"
+            "dpd" in c -> "https://track.dpd.co.uk/search?reference=$ref"
+            "dhl" in c -> "https://www.dhl.com/gb-en/home/tracking.html?tracking-id=$ref"
+            "fedex" in c -> "https://www.fedex.com/fedextrack/?trknbr=$ref"
+            "yodel" in c -> "https://www.yodel.co.uk/tracking/$ref"
+            "usps" in c -> "https://tools.usps.com/go/TrackConfirmAction?tLabels=$ref"
+            else -> "https://parcelsapp.com/en/tracking/$ref"
+        }
+    }
+
+    /** The next [dayName] (today counts if the time hasn't passed) at [time] like "3pm" or "10:30am". */
+    internal fun nextWeekdayAt(now: LocalDateTime, dayName: String, time: String): LocalDateTime? {
+        val dow = DayOfWeek.entries.firstOrNull { it.name.startsWith(dayName.take(3).uppercase()) } ?: return null
+        val t = parseTime(time) ?: return null
+        var date = now.toLocalDate().with(TemporalAdjusters.nextOrSame(dow))
+        if (date == now.toLocalDate() && t.isBefore(now.toLocalTime())) date = date.plusWeeks(1)
+        return date.atTime(t)
+    }
+
+    private fun parseTime(raw: String): LocalTime? {
+        val m = Regex("""(?i)(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)""").find(raw) ?: return null
+        var h = m.groupValues[1].toInt()
+        val min = m.groupValues[2].ifEmpty { "0" }.toInt()
+        val pm = m.groupValues[3].lowercase() == "pm"
+        if (h == 12) h = 0
+        if (pm) h += 12
+        return runCatching { LocalTime.of(h, min) }.getOrNull()
+    }
+
+    /** "12th March" / "March 12" -> that date this year, or next year if it's already passed. */
+    internal fun parseDayMonth(raw: String, today: LocalDate): LocalDate? {
+        val day = Regex("""\d{1,2}""").find(raw)?.value?.toInt() ?: return null
+        val word = Regex("""(?i)[a-z]{3,}""").findAll(raw).map { it.value }
+            .firstOrNull { !it.matches(Regex("(?i)st|nd|rd|th")) } ?: return null
+        val month = Month.entries.firstOrNull { it.name.startsWith(word.take(3).uppercase()) } ?: return null
+        val d = runCatching { LocalDate.of(today.year, month, day) }.getOrNull() ?: return null
+        return if (d.isBefore(today.minusDays(1))) d.plusYears(1) else d
     }
 
     /** "12th March" -> "12 Mar", "March 12" -> "12 Mar". */

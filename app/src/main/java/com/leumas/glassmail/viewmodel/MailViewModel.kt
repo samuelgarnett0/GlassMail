@@ -104,6 +104,12 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             cacheManager.migrateIfNeeded()
             val saved = AccountPrefsStore.load(appContext)
             themeConfig = saved.theme
+            if (themeConfig.lastSeenChangelog.isBlank()) {
+                // Fresh installs skip the "What's new" popup; existing users see what changed in this update.
+                val seen = if (saved.accounts.isEmpty()) com.leumas.glassmail.domain.Changelog.latest.version else "0.5.1"
+                themeConfig = themeConfig.copy(lastSeenChangelog = seen)
+                AccountPrefsStore.saveTheme(appContext, themeConfig)
+            }
             syncConfig = saved.sync
             accounts.clear()
             accounts.addAll(saved.accounts)
@@ -224,6 +230,23 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             emails.addAll(cacheManager.loadCachedEmails(accountId))
             usedStorageMb = cacheManager.currentCacheSizeMb()
             refreshActiveAccount()
+        }
+    }
+
+    /** Switches to the next (+1) or previous (-1) account, wrapping round. Used by swiping the avatar. */
+    fun cycleAccount(direction: Int) {
+        if (accounts.size < 2) return
+        val i = accounts.indexOfFirst { it.id == activeAccountId }.coerceAtLeast(0)
+        val next = ((i + direction) % accounts.size + accounts.size) % accounts.size
+        switchAccount(accounts[next].id)
+    }
+
+    fun setAccountNickname(accountId: String, nickname: String) {
+        val i = accounts.indexOfFirst { it.id == accountId }
+        if (i < 0) return
+        accounts[i] = accounts[i].copy(nickname = nickname.trim().take(24).ifBlank { null })
+        viewModelScope.launch {
+            AccountPrefsStore.saveAccounts(appContext, accounts.toList(), activeAccountId.ifEmpty { null })
         }
     }
 
@@ -391,6 +414,16 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
 
     fun archiveEmail(email: EmailMessage) {
         mutateEmail(email.id) { it.copy(destination = MailDestination.DRAFTS_SENT, isUnread = false) }
+    }
+
+    /** Mark as spam (or, if it's already in Spam, "Not spam" back to the Inbox). */
+    fun toggleSpam(email: EmailMessage) {
+        val toSpam = email.destination != MailDestination.SPAM
+        mutateEmail(email.id) {
+            it.copy(destination = if (toSpam) MailDestination.SPAM else MailDestination.INBOX, isUnread = false)
+        }
+        if (selectedFullEmail?.id == email.id) selectedFullEmail = null
+        if (selectedSummaryEmail?.id == email.id) selectedSummaryEmail = null
     }
 
     fun moveToBin(email: EmailMessage) {

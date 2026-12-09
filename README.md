@@ -3,7 +3,7 @@
 Clean, optical-refraction glass email client for Android (phones, tablets, and foldables).
 
 ## Included Features
-- **Adaptive Foldable & Tablet Grid**: Automatically renders two cards side-by-side when width >= 600dp (or forced in settings).
+- **Adaptive Foldable & Tablet Grid**: two cards side by side on an open foldable or small tablet (600dp+), three on big tablets (840dp+). Choose Automatic, one, two or three columns in Settings → Cards & Gestures.
 - **Clean Optical Glass UI**: Monochrome/ice-blue specular refraction without rainbow gradients.
 - **Auto-Hiding Muted Filters**: Starred, Read, and Unread filters collapse automatically on scroll by default and toggle via a single filter icon; customizable in Settings (Icons, Text, or Both + scroll auto-hide toggle).
 - **Bottom Navigation & Pull-Up Categories**: 4-item floating glass bar (**Inbox**, **Drafts/Sent**, **Spam**, **Bin**) with glowing highlight pill and upward swipe gesture to open Categories.
@@ -16,6 +16,13 @@ Clean, optical-refraction glass email client for Android (phones, tablets, and f
 - **Inbox layout**: the header is just your picture (centre or left) and slides away while scrolling down. Search and compose can go beside the bar, float above it, or use a search field at the top or bottom.
 - **Card glow from the logo**: each card glows in the colour sampled from its sender's logo. Spam always glows red, with a warning.
 - **Smarter key info**: pills say what an amount is, such as "Refund £12.50", "Pay £14.50/hr", "Due £120.00" or "£10 off". They also pick up interviews and appointments ("Interview Thu 10am") and due or renewal dates.
+- **Card settings**: Compact, Comfortable or Spacious cards; hide the round logo, the background logo or the key info pills.
+- **Smart actions**: tap a key info pill to track the parcel on the carrier's site, copy an amount or code, call a phone number, or add an appointment or due date to your calendar.
+- **Bin on the right**: pull right to bin (the crumpled card drops into the Bin), left to archive. Swap sides in Settings.
+- **Account names & switching**: name each account (e.g. "Gmail", "Main"); the name sits in a pill under your picture. Swipe the picture left or right to switch account.
+- **Square logos** fill their circle with their own background colour.
+- **Mark as spam / Not spam** from an open email or the quick summary.
+- **What's new**: a changelog in Settings, and a popup once after each update. Add entries in `domain/Changelog.kt`.
 - **Quick glance**: a carousel of the emails that most need you (unread, starred, deliveries, codes, bills) at the top of the Inbox. Can be turned off, and the count adjusted.
 - **Collapsible date sections**: daily for the first week, then weekly, then monthly, then by year. Every step is adjustable, and older sections can start collapsed (Settings → Inbox Layout).
 - **Refracting lens**: on Android 13+ the Liquid lens bends and splits the colour of what's under its rim, and it stretches, squashes and wobbles as it moves.

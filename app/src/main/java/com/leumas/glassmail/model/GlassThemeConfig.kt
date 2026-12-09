@@ -60,6 +60,21 @@ enum class SearchPlacement(val label: String, val description: String) {
     BOTTOM_FIELD("Search field at the bottom", "Search field sits above the bottom bar with compose beside it")
 }
 
+/** How many columns of cards on wide screens (unfolded foldables, tablets). */
+enum class GridColumns(val label: String, val description: String) {
+    AUTO("Automatic", "1 on phones, 2 on an open fold or small tablet, 3 on big tablets"),
+    ONE("Always one", "A single column everywhere"),
+    TWO("Two on wide screens", "Two side by side when there's room"),
+    THREE("Three on wide screens", "Up to three side by side when there's room")
+}
+
+/** How much each card shows. */
+enum class CardDensity(val label: String, val description: String, val previewLines: Int) {
+    COMPACT("Compact", "Sender and subject only", 0),
+    COMFORTABLE("Comfortable", "Plus a two-line preview", 2),
+    SPACIOUS("Spacious", "Plus a four-line preview", 4)
+}
+
 /** Where the account avatar sits in the header. */
 enum class HeaderAvatarPosition(val label: String) {
     CENTER("Centre"),
@@ -70,7 +85,7 @@ enum class HeaderAvatarPosition(val label: String) {
 enum class SwipeLayout(val label: String, val description: String) {
     TWO_STAGE(
         "Actions only",
-        "Short pull: star / read. Long pull: bin / archive."
+        "Short pull: star / read. Long pull: archive / bin."
     ),
     THREE_STAGE(
         "Browse + actions",
@@ -122,5 +137,17 @@ data class GlassThemeConfig(
     /** After the weekly part, one section per month up to this many months back; older mail is grouped by year. */
     val monthlySectionMonths: Int = 12,
     /** Weekly, monthly and yearly sections start collapsed. */
-    val collapseOlderSections: Boolean = true
+    val collapseOlderSections: Boolean = true,
+    val gridColumns: GridColumns = GridColumns.AUTO,
+    val cardDensity: CardDensity = CardDensity.COMFORTABLE,
+    /** The round logo next to the sender name. */
+    val showSenderLogo: Boolean = true,
+    /** The large faded logo in the background of the card. */
+    val showLogoWatermark: Boolean = true,
+    /** Key info pills (amounts, tracking, codes...). */
+    val showKeyInfo: Boolean = true,
+    /** Swipe right to bin (towards the Bin in the bar); left archives. */
+    val binOnRight: Boolean = true,
+    /** Newest changelog version the user has seen, to show "What's new" once after an update. */
+    val lastSeenChangelog: String = ""
 )

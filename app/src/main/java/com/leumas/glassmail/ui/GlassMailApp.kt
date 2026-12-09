@@ -85,6 +85,29 @@ import com.leumas.glassmail.ui.theme.TextSecondary
 import com.leumas.glassmail.viewmodel.AppScreen
 import com.leumas.glassmail.viewmodel.MailViewModel
 import kotlinx.coroutines.delay
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
+import androidx.compose.material3.TextButton
+import com.leumas.glassmail.domain.Changelog
+import com.leumas.glassmail.ui.screens.ReleaseNotes
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import com.leumas.glassmail.model.GridColumns
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.leumas.glassmail.ui.components.opticalGlass
 import androidx.compose.ui.layout.layout
 import com.leumas.glassmail.domain.DateSection
 import com.leumas.glassmail.domain.DateSectioner
@@ -182,6 +205,7 @@ fun GlassMailApp(vm: MailViewModel) {
                 onSwitchAccount = { vm.switchAccount(it) },
                 onSignOut = { vm.signOut(it) },
                 onSetAccountPhoto = { id, uri -> vm.setAccountPhoto(id, uri) },
+                onSetNickname = { id, name -> vm.setAccountNickname(id, name) },
                 onAddAccount = {
                     vm.settingsSection = null
                     vm.screen = AppScreen.LOGIN
@@ -214,7 +238,8 @@ fun GlassMailApp(vm: MailViewModel) {
                     },
                     onArchive = { vm.archiveEmail(it) },
                     onDelete = { vm.moveToBin(it) },
-                    onToggleStar = { vm.toggleStar(it) }
+                    onToggleStar = { vm.toggleStar(it) },
+                    onToggleSpam = { vm.toggleSpam(it) }
                 )
             }
         }
@@ -233,6 +258,7 @@ fun GlassMailApp(vm: MailViewModel) {
             email = email,
             accentColor = accentColor,
             onOpenFull = { vm.openFullEmail(it) },
+            onToggleSpam = { vm.toggleSpam(it) },
             onDismiss = { vm.selectedSummaryEmail = null }
         )
     }
@@ -248,6 +274,43 @@ fun GlassMailApp(vm: MailViewModel) {
             onDismiss = { vm.showComposeSheet = false }
         )
     }
+
+    // "What's new" once after each update.
+    val latest = Changelog.latest
+    if (vm.screen == AppScreen.INBOX && vm.settingsSection == null && vm.selectedFullEmail == null &&
+        config.lastSeenChangelog.isNotBlank() && config.lastSeenChangelog != latest.version
+    ) {
+        val dismiss = { vm.updateThemeConfig(vm.themeConfig.copy(lastSeenChangelog = latest.version)) }
+        Dialog(onDismissRequest = dismiss) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(LocalGlassPalette.current.sheet)
+                    .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
+                    .padding(20.dp)
+            ) {
+                Text("What's new", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    ReleaseNotes(latest, accentColor)
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        dismiss()
+                        vm.settingsSection = SettingsSection.WHATS_NEW
+                    }) { Text("Full changelog", color = TextSecondary) }
+                    Spacer(Modifier.width(6.dp))
+                    Button(
+                        onClick = dismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = OnAccent)
+                    ) { Text("Got it", fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -255,7 +318,7 @@ private fun InboxScreen(vm: MailViewModel) {
     val config = vm.themeConfig
     val palette = LocalGlassPalette.current
     val accentColor = palette.accent
-    val listState = rememberLazyListState()
+    val listState = rememberLazyStaggeredGridState()
     val density = LocalDensity.current
     val placement = config.searchPlacement
 
@@ -449,14 +512,31 @@ private fun InboxScreen(vm: MailViewModel) {
                 if (groupedStacks.isEmpty() && glanceEmails.isEmpty()) {
                     Box(Modifier.padding(top = headerHeightDp)) { InboxEmptyState(vm, accentColor) }
                 } else {
-                    LazyColumn(
+                    // One column on phones; two or three side by side on an open foldable / tablet.
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val columns = when (config.gridColumns) {
+                        GridColumns.ONE -> 1
+                        GridColumns.TWO -> if (maxWidth >= 600.dp) 2 else 1
+                        GridColumns.THREE -> when {
+                            maxWidth >= 600.dp -> 3
+                            else -> 1
+                        }
+                        GridColumns.AUTO -> when {
+                            maxWidth >= 840.dp -> 3
+                            maxWidth >= 600.dp -> 2
+                            else -> 1
+                        }
+                    }
+                    LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Fixed(columns),
                         state = listState,
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = headerHeightDp + 4.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalItemSpacing = 12.dp,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         if (glanceEmails.isNotEmpty()) {
-                            item(key = "quick_glance") {
+                            item(key = "quick_glance", span = StaggeredGridItemSpan.FullLine) {
                                 QuickGlanceCarousel(
                                     emails = glanceEmails,
                                     config = config,
@@ -475,7 +555,7 @@ private fun InboxScreen(vm: MailViewModel) {
                         sections.forEach { (section, stacks) ->
                             val expanded = section == null || vm.isSectionExpanded(section)
                             if (section != null) {
-                                item(key = "section_${section.key}") {
+                                item(key = "section_${section.key}", span = StaggeredGridItemSpan.FullLine) {
                                     DateSectionHeader(
                                         section = section,
                                         expanded = expanded,
@@ -518,9 +598,10 @@ private fun InboxScreen(vm: MailViewModel) {
                                 }
                             }
                         }
-                        item {
+                        item(span = StaggeredGridItemSpan.FullLine) {
                             Spacer(Modifier.height(72.dp))
                         }
+                    }
                     }
                 }
             }
@@ -600,25 +681,12 @@ private fun InboxHeader(
         horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable {
-                        if (vm.accounts.isEmpty()) vm.screen = AppScreen.LOGIN else avatarMenuOpen = true
-                    }
-            ) {
-                AccountAvatar(account = active, accentColor = accentColor, size = 44.dp)
-                if (vm.isSyncing) {
-                    CircularProgressIndicator(
-                        color = accentColor,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(44.dp)
-                    )
-                }
-            }
-            AccountMenu(vm, accentColor, expanded = avatarMenuOpen, onDismiss = { avatarMenuOpen = false })
-        }
+        AccountSwitcherAvatar(
+            vm = vm,
+            accentColor = accentColor,
+            onTap = { if (vm.accounts.isEmpty()) vm.screen = AppScreen.LOGIN else avatarMenuOpen = true },
+            menu = { AccountMenu(vm, accentColor, expanded = avatarMenuOpen, onDismiss = { avatarMenuOpen = false }) }
+        )
 
         AnimatedVisibility(visible = searchFieldVisible) {
             GlassSearchField(
@@ -633,6 +701,125 @@ private fun InboxHeader(
     }
 }
 
+/**
+ * Your picture, with the account's name in a small pill tucked under it.
+ * Swipe it left/right to jump to the next/previous account; tap for the account menu.
+ */
+@Composable
+private fun AccountSwitcherAvatar(
+    vm: MailViewModel,
+    accentColor: Color,
+    onTap: () -> Unit,
+    menu: @Composable () -> Unit
+) {
+    val active = vm.activeAccount
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val dragX = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val switchAt = with(density) { 44.dp.toPx() }
+    val canSwipe = vm.accounts.size > 1
+
+    Box(contentAlignment = Alignment.TopCenter) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .graphicsLayer {
+                    translationX = dragX.value
+                    alpha = 1f - (kotlin.math.abs(dragX.value) / (switchAt * 3f)).coerceIn(0f, 0.6f)
+                    rotationZ = dragX.value / switchAt * 6f
+                }
+                .pointerInput(canSwipe) {
+                    if (!canSwipe) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val dir = when {
+                                dragX.value <= -switchAt -> 1
+                                dragX.value >= switchAt -> -1
+                                else -> 0
+                            }
+                            scope.launch {
+                                if (dir != 0) {
+                                    if (vm.themeConfig.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val w = switchAt * 3f
+                                    dragX.animateTo(-dir * w, tween(120))
+                                    vm.cycleAccount(dir)
+                                    dragX.snapTo(dir * w)
+                                }
+                                dragX.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))
+                            }
+                        },
+                        onDragCancel = { scope.launch { dragX.animateTo(0f, spring()) } },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            scope.launch { dragX.snapTo((dragX.value + amount * 0.8f).coerceIn(-switchAt * 2.5f, switchAt * 2.5f)) }
+                        }
+                    )
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .zIndex(1f)
+                    .clip(CircleShape)
+                    .clickable { onTap() }
+            ) {
+                AccountAvatar(account = active, accentColor = accentColor, size = 44.dp)
+                if (vm.isSyncing) {
+                    CircularProgressIndicator(
+                        color = accentColor,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+            }
+            if (active != null) {
+                // Name pill, pulled up so the picture overlaps its top edge.
+                Row(
+                    modifier = Modifier
+                        .offset(y = (-7).dp)
+                        .opticalGlass(
+                            shape = CircleShape,
+                            baseColor = Color(0xFF15293C),
+                            glassOpacity = 0.94f,
+                            refractionEnabled = true,
+                            glowIntensity = 0.3f,
+                            isHighlighted = true,
+                            accentColor = accentColor,
+                            borderWidth = 0.8.dp
+                        )
+                        .clickable { onTap() }
+                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        active.label,
+                        color = TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 140.dp)
+                    )
+                    if (canSwipe) {
+                        Spacer(Modifier.width(5.dp))
+                        // One dot per account, the current one lit.
+                        vm.accounts.forEach { acc ->
+                            Box(
+                                Modifier
+                                    .padding(horizontal = 1.5.dp)
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (acc.id == vm.activeAccountId) accentColor else TextSecondary.copy(alpha = 0.5f))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        menu()
+    }
+}
+
 @Composable
 private fun AccountMenu(vm: MailViewModel, accentColor: Color, expanded: Boolean, onDismiss: () -> Unit) {
     DropdownMenu(
@@ -642,7 +829,12 @@ private fun AccountMenu(vm: MailViewModel, accentColor: Color, expanded: Boolean
     ) {
         vm.accounts.forEach { acc ->
             DropdownMenuItem(
-                text = { Text(acc.email, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                text = {
+                    Column {
+                        Text(acc.label, color = TextPrimary, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                        Text(acc.email, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
                 leadingIcon = { AccountAvatar(account = acc, accentColor = accentColor, size = 26.dp) },
                 trailingIcon = {
                     if (acc.id == vm.activeAccountId) {

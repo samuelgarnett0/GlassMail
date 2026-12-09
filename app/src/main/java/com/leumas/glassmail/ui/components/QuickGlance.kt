@@ -95,7 +95,9 @@ private fun GlanceCard(
     val daylight = LocalGlassPalette.current.daylight
     val raw = logoAccent ?: brand.brandColor
     val tint = lerp(raw, Color.Black, 0.4f * daylight * raw.luminance())
-    val pill = remember(email.id) { EmailInfoExtractor.extractPills(email.subject, email.body, maxPills = 1).firstOrNull() }
+    val pill = remember(email.id) {
+        EmailInfoExtractor.extractPills(email.subject, email.body, maxPills = 1, html = email.htmlBody, senderEmail = email.senderEmail).firstOrNull()
+    }
 
     Column(
         modifier = Modifier
@@ -146,15 +148,7 @@ private fun GlanceCard(
             overflow = TextOverflow.Ellipsis
         )
         if (pill != null) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(tint.copy(alpha = 0.15f))
-                    .border(0.8.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-            ) {
-                Text(pill.label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
+            KeyInfoPill(pill, tint = tint)
         } else {
             Text(email.preview, color = TextSecondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
         }

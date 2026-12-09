@@ -60,3 +60,64 @@ class EmailInfoExtractorTest {
         assertEquals(0, LogoColor.dominant(pixels))
     }
 }
+
+class SmartActionTest {
+    private val now = java.time.LocalDateTime.of(2026, 12, 9, 12, 0) // Wednesday noon
+
+    private fun pills(subject: String, body: String, html: String? = null, sender: String = "") =
+        com.leumas.glassmail.domain.EmailInfoExtractor.extractPills(subject, body, maxPills = 4, html = html, senderEmail = sender, now = now)
+
+    @Test fun royalMailTrackingGoesToRoyalMail() {
+        val p = pills("Your parcel", "Tracking number: AB123456789GB", sender = "no-reply@royalmail.com")
+        val track = p.first { it.label.startsWith("Track") }.action as com.leumas.glassmail.domain.PillAction.OpenUrl
+        assertEquals("https://www.royalmail.com/track-your-item#/tracking-results/AB123456789GB", track.url)
+    }
+
+    @Test fun trackingLinkInEmailWins() {
+        val html = """<a href="https://example.com/unsubscribe">x</a> <a href="https://shop.example.com/orders/track?id=42&amp;x=1">Track</a>"""
+        val p = pills("Out for delivery", "Your order is out for delivery", html = html)
+        val a = p.first().action as com.leumas.glassmail.domain.PillAction.OpenUrl
+        assertEquals("https://shop.example.com/orders/track?id=42&x=1", a.url)
+    }
+
+    @Test fun amountCopies() {
+        val p = pills("Refund", "Your refund of £12.50 has been processed")
+        assertEquals(com.leumas.glassmail.domain.PillAction.Copy("£12.50"), p.first { it.label.startsWith("Refund") }.action)
+    }
+
+    @Test fun codeCopies() = assertEquals(
+        com.leumas.glassmail.domain.PillAction.Copy("482913"),
+        pills("Sign in", "Your verification code is 482913").first().action
+    )
+
+    @Test fun phoneCalls() {
+        val p = pills("Help", "If you have questions, call us on 0800 123 4567 any time.")
+        assertEquals(com.leumas.glassmail.domain.PillAction.Call("08001234567"), p.first { it.label.startsWith("Call") }.action)
+    }
+
+    @Test fun interviewToCalendar() {
+        val p = pills("Interview invite", "Your interview is on Thursday at 3pm.")
+        val a = p.first { it.label.startsWith("Interview") }.action as com.leumas.glassmail.domain.PillAction.AddToCalendar
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 10, 15, 0), a.start)
+    }
+
+    @Test fun dueDateToCalendar() {
+        val p = pills("Bill", "Please pay by 12th March.")
+        val a = p.first { it.label.startsWith("Due") }.action as com.leumas.glassmail.domain.PillAction.AddToCalendar
+        assertEquals(java.time.LocalDate.of(2027, 3, 12), a.start.toLocalDate())
+        assertTrue(a.allDay)
+    }
+}
+
+class SquareLogoTest {
+    @Test fun filledSquareGivesItsBackground() {
+        val brown = 0xFF4A2C1D.toInt()
+        val px = IntArray(48 * 48) { i -> val x = i % 48; val y = i / 48; if (x in 18..30 && y in 18..30) 0xFFFFFFFF.toInt() else brown }
+        assertEquals(brown, com.leumas.glassmail.domain.LogoColor.squareBackground(px, 48, 48))
+    }
+
+    @Test fun transparentLogoHasNoBackground() {
+        val px = IntArray(48 * 48) { i -> val x = i % 48; val y = i / 48; if (x in 10..38 && y in 10..38) 0xFFFF9900.toInt() else 0 }
+        assertEquals(0, com.leumas.glassmail.domain.LogoColor.squareBackground(px, 48, 48))
+    }
+}

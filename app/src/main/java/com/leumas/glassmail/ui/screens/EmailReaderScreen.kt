@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.GppGood
+import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.rounded.Star
@@ -41,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leumas.glassmail.domain.EmailHtmlFormatter
+import com.leumas.glassmail.domain.EmailInfoExtractor
+import com.leumas.glassmail.ui.components.KeyInfoPill
 import com.leumas.glassmail.domain.SenderBrandResolver
 import com.leumas.glassmail.model.AppBackgroundPreset
 import com.leumas.glassmail.model.EmailMessage
@@ -52,6 +56,7 @@ import com.leumas.glassmail.ui.theme.TextSecondary
 import java.time.format.DateTimeFormatter
 
 /** Full-screen email reader: fixed header, the email body scrolls in its own web view. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun EmailReaderScreen(
     email: EmailMessage,
@@ -63,7 +68,8 @@ fun EmailReaderScreen(
     onReply: (EmailMessage) -> Unit,
     onArchive: (EmailMessage) -> Unit,
     onDelete: (EmailMessage) -> Unit,
-    onToggleStar: (EmailMessage) -> Unit
+    onToggleStar: (EmailMessage) -> Unit,
+    onToggleSpam: (EmailMessage) -> Unit = {}
 ) {
     val brand = remember(email.senderName, email.senderEmail) {
         SenderBrandResolver.resolve(email.senderName, email.senderEmail)
@@ -87,6 +93,14 @@ fun EmailReaderScreen(
                     tint = if (email.isStarred) Color(0xFFFFD166) else TextSecondary
                 )
             }
+            val isSpam = email.destination == com.leumas.glassmail.model.MailDestination.SPAM
+            IconButton(onClick = { onToggleSpam(email); onBack() }) {
+                Icon(
+                    if (isSpam) Icons.Outlined.GppGood else Icons.Outlined.Report,
+                    contentDescription = if (isSpam) "Not spam" else "Mark as spam",
+                    tint = if (isSpam) accentColor else TextSecondary
+                )
+            }
             IconButton(onClick = { onArchive(email); onBack() }) {
                 Icon(Icons.Outlined.Archive, contentDescription = "Archive", tint = TextSecondary)
             }
@@ -108,6 +122,17 @@ fun EmailReaderScreen(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
+            val pills = remember(email.id) {
+                EmailInfoExtractor.extractPills(email.subject, email.body, maxPills = 4, html = email.htmlBody, senderEmail = email.senderEmail)
+            }
+            if (pills.isNotEmpty()) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    pills.forEach { KeyInfoPill(it, tint = accentColor, fontSize = 12.sp) }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SenderAvatar(
                     logoUrl = logoUrl.takeIf { !logoFailed },

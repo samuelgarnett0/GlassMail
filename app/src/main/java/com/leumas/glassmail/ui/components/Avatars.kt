@@ -36,39 +36,46 @@ import com.leumas.glassmail.data.remote.SenderLogoLookup
 import com.leumas.glassmail.model.ConnectedAccount
 import java.io.File
 
-private val logoColorCache = ConcurrentHashMap<String, Int>()
+/** Colours sampled from a logo: its brand colour, and its background if it's a filled square (else null). */
+data class LogoInfo(val accent: Color?, val squareBackground: Color?)
 
-/**
- * The logo's own brand colour (e.g. Amazon orange, Spotify green), sampled from the image once and
- * remembered for the session. Null until it's known, or when the logo has no strong colour.
- */
+private val logoInfoCache = ConcurrentHashMap<String, LogoInfo>()
+
+/** Samples a logo once per session (off the main thread) for its brand colour and square background. */
 @Composable
-fun rememberLogoAccent(url: String?): Color? {
+fun rememberLogoInfo(url: String?): LogoInfo? {
     val context = LocalContext.current
-    var color by remember(url) {
-        mutableStateOf(url?.let { logoColorCache[it] }?.takeIf { it != 0 }?.let { Color(it) })
-    }
+    var info by remember(url) { mutableStateOf(url?.let { logoInfoCache[it] }) }
     LaunchedEffect(url) {
-        if (url == null || logoColorCache.containsKey(url)) return@LaunchedEffect
-        val argb = runCatching {
+        if (url == null || logoInfoCache.containsKey(url)) return@LaunchedEffect
+        val result = runCatching {
             val request = ImageRequest.Builder(context)
                 .data(url)
                 .allowHardware(false)
                 .size(64)
                 .build()
-            val drawable = context.imageLoader.execute(request).drawable ?: return@runCatching 0
+            val drawable = context.imageLoader.execute(request).drawable ?: return@runCatching LogoInfo(null, null)
             withContext(Dispatchers.Default) {
                 val bmp = drawable.toBitmap(48, 48)
                 val pixels = IntArray(bmp.width * bmp.height)
                 bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                LogoColor.dominant(pixels)
+                val accent = LogoColor.dominant(pixels)
+                val square = LogoColor.squareBackground(pixels, bmp.width, bmp.height)
+                LogoInfo(
+                    accent = accent.takeIf { it != 0 }?.let { Color(it) },
+                    squareBackground = square.takeIf { it != 0 }?.let { Color(it) }
+                )
             }
-        }.getOrDefault(0)
-        logoColorCache[url] = argb
-        if (argb != 0) color = Color(argb)
+        }.getOrDefault(LogoInfo(null, null))
+        logoInfoCache[url] = result
+        info = result
     }
-    return color
+    return info
 }
+
+/** The logo's own brand colour (e.g. Amazon orange), or null until known / when it has no strong colour. */
+@Composable
+fun rememberLogoAccent(url: String?): Color? = rememberLogoInfo(url)?.accent
 
 /** The sender's logo URL: instantly if cached, otherwise looked up in the background. */
 @Composable
@@ -104,11 +111,13 @@ fun SenderAvatar(
     onLogoError: () -> Unit = {}
 ) {
     if (logoUrl != null) {
+        // Square logos (a coloured tile) get their own background colour so the circle looks filled.
+        val squareBg = rememberLogoInfo(logoUrl)?.squareBackground
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(Color(0xFFF4F7FA))
+                .background(squareBg ?: Color(0xFFF4F7FA))
                 .border(1.dp, brandColor.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center
         ) {

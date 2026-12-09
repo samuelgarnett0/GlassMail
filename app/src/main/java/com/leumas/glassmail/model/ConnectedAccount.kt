@@ -15,8 +15,14 @@ data class ConnectedAccount(
     val smtpPort: Int = 587,
     val useOAuth2: Boolean = false,
     /** Absolute path of a profile photo the user picked, or null to use Gravatar / initials. */
-    val avatarPath: String? = null
+    val avatarPath: String? = null,
+    /** The user's own name for this account, e.g. "Gmail", "Work", "Main". */
+    val nickname: String? = null
 ) {
+    /** What to call this account in the UI: the nickname, else the provider name. */
+    val label: String
+        get() = nickname?.takeIf { it.isNotBlank() } ?: displayName.ifBlank { email.substringAfter('@') }
+
     val initials: String
         get() {
             val local = email.substringBefore("@")

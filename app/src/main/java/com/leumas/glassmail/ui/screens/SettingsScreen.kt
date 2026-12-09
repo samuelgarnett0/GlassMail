@@ -52,6 +52,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.outlined.NewReleases
+import com.leumas.glassmail.domain.Changelog
+import com.leumas.glassmail.domain.Release
+import com.leumas.glassmail.model.CardDensity
+import com.leumas.glassmail.model.GridColumns
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -111,7 +122,8 @@ enum class SettingsSection(val title: String) {
     GLASS("Glass"),
     SYNC("Sync & Storage"),
     NOTIFICATIONS("Notifications"),
-    HAPTICS_SOUND("Haptics & Sounds")
+    HAPTICS_SOUND("Haptics & Sounds"),
+    WHATS_NEW("What's new")
 }
 
 @Composable
@@ -129,6 +141,7 @@ fun SettingsScreen(
     onSwitchAccount: (String) -> Unit,
     onSignOut: (String) -> Unit,
     onSetAccountPhoto: (String, android.net.Uri?) -> Unit,
+    onSetNickname: (String, String) -> Unit,
     onAddAccount: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -169,7 +182,7 @@ fun SettingsScreen(
                 when (current) {
                     SettingsSection.HOME -> HomeSection(config, syncConfig, accounts, activeAccountId, accentColor) { section = it }
                     SettingsSection.ACCOUNTS -> AccountsSection(
-                        accounts, activeAccountId, accentColor, onSwitchAccount, onSignOut, onSetAccountPhoto, onAddAccount
+                        accounts, activeAccountId, accentColor, onSwitchAccount, onSignOut, onSetAccountPhoto, onSetNickname, onAddAccount
                     )
                     SettingsSection.APPEARANCE -> AppearanceSection(config, accentColor, onUpdateConfig)
                     SettingsSection.LAYOUT -> LayoutSection(config, accentColor, onUpdateConfig)
@@ -187,6 +200,7 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    SettingsSection.WHATS_NEW -> WhatsNewSection(accentColor)
                     SettingsSection.HAPTICS_SOUND -> {
                         GlassPanel(accentColor) {
                             SwitchRow("Scrub & gesture haptics", config.hapticsEnabled) {
@@ -263,7 +277,7 @@ private fun HomeSection(
         accentColor
     ) { open(SettingsSection.LAYOUT) }
     SettingsRowTile(Icons.Outlined.ViewDay, "Bottom Bar", "${config.bottomBarStyle.label} • ${config.bottomBarLabelMode.label} • ${config.navIconSet.label} icons", accentColor) { open(SettingsSection.BOTTOM_BAR) }
-    SettingsRowTile(Icons.Outlined.Layers, "Cards & Gestures", "${config.swipeLayout.label} • Flick ${if (config.verticalStackFlick) "on" else "off"}", accentColor) { open(SettingsSection.CARDS) }
+    SettingsRowTile(Icons.Outlined.Layers, "Cards & Gestures", "${config.cardDensity.label} • ${config.gridColumns.label} • Bin on ${if (config.binOnRight) "right" else "left"}", accentColor) { open(SettingsSection.CARDS) }
     SettingsRowTile(
         Icons.Outlined.AutoAwesome,
         "Glass",
@@ -288,6 +302,49 @@ private fun HomeSection(
         "Haptics ${if (config.hapticsEnabled) "on" else "off"} • Sound ${if (config.soundsEnabled) "on" else "off"}",
         accentColor
     ) { open(SettingsSection.HAPTICS_SOUND) }
+    SettingsRowTile(
+        Icons.Outlined.NewReleases,
+        "What's new",
+        "Version ${Changelog.latest.version} • ${Changelog.latest.title}",
+        accentColor
+    ) { open(SettingsSection.WHATS_NEW) }
+}
+
+@Composable
+private fun WhatsNewSection(accentColor: Color) {
+    Changelog.releases.forEachIndexed { i, release ->
+        GlassPanel(accentColor, highlighted = i == 0) {
+            ReleaseNotes(release, accentColor)
+        }
+    }
+}
+
+/** One release's notes; shared by Settings → What's new and the post-update popup. */
+@Composable
+fun ReleaseNotes(release: Release, accentColor: Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "v${release.version}",
+                color = accentColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(accentColor.copy(alpha = 0.16f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(release.date, color = TextSecondary, fontSize = 12.sp)
+        }
+        Text(release.title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        release.changes.forEach { change ->
+            Row {
+                Text("•", color = accentColor, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+                Text(change, color = TextPrimary.copy(alpha = 0.9f), fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        }
+    }
 }
 
 @Composable
@@ -298,6 +355,7 @@ private fun AccountsSection(
     onSwitchAccount: (String) -> Unit,
     onSignOut: (String) -> Unit,
     onSetAccountPhoto: (String, android.net.Uri?) -> Unit,
+    onSetNickname: (String, String) -> Unit,
     onAddAccount: () -> Unit
 ) {
     var photoTarget by remember { mutableStateOf<String?>(null) }
@@ -322,8 +380,8 @@ private fun AccountsSection(
                 AccountAvatar(account = acc, accentColor = accentColor, size = 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(acc.email, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${acc.displayName} • ${acc.imapHost}", color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(acc.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${acc.email} • ${acc.imapHost}", color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (isActive) {
                     Icon(Icons.Rounded.Check, contentDescription = "Active", tint = accentColor)
@@ -331,6 +389,37 @@ private fun AccountsSection(
                     Text("Switch", color = accentColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+            var nickname by remember(acc.id, acc.nickname) { mutableStateOf(acc.nickname.orEmpty()) }
+            OutlinedTextField(
+                value = nickname,
+                onValueChange = { nickname = it.take(24) },
+                label = { Text("Account name", fontSize = 12.sp) },
+                placeholder = { Text("e.g. Gmail, Main, Work", color = TextSecondary, fontSize = 13.sp) },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 14.sp),
+                trailingIcon = {
+                    if (nickname.trim() != acc.nickname.orEmpty()) {
+                        TextButton(onClick = { onSetNickname(acc.id, nickname) }) {
+                            Text("Save", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSetNickname(acc.id, nickname) }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = TextSecondary.copy(alpha = 0.4f),
+                    focusedLabelColor = accentColor,
+                    unfocusedLabelColor = TextSecondary,
+                    cursorColor = accentColor
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "Shown in a pill under your picture. Swipe the picture left or right to switch accounts.",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
             Text(
                 "Gmail doesn't share profile photos with apps using an app password, so GlassMail uses your Gravatar " +
                     "if you have one — or pick a photo yourself.",
@@ -744,6 +833,91 @@ private fun LabelModePreview(mode: BottomBarLabelMode, iconSet: NavIconSet, acce
 
 @Composable
 private fun CardsSection(config: GlassThemeConfig, accentColor: Color, onUpdateConfig: (GlassThemeConfig) -> Unit) {
+    Text("Columns", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        "On an open foldable or a tablet, cards can sit side by side.",
+        color = TextSecondary,
+        fontSize = 12.sp
+    )
+    GridColumns.entries.forEach { cols ->
+        val selected = config.gridColumns == cols
+        OptionCard(selected, accentColor, onClick = { onUpdateConfig(config.copy(gridColumns = cols)) }) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(cols.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(cols.description, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+            RadioDot(selected, accentColor)
+        }
+    }
+
+    Text("Card size", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        CardDensity.entries.forEach { d ->
+            val selected = config.cardDensity == d
+            OptionCard(
+                selected,
+                accentColor,
+                onClick = { onUpdateConfig(config.copy(cardDensity = d)) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    DensityPreview(d, accentColor)
+                    Spacer(Modifier.height(8.dp))
+                    Text(d.label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(d.description, color = TextSecondary, fontSize = 10.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+
+    GlassPanel(accentColor) {
+        SwitchRow("Round sender logo", config.showSenderLogo) {
+            onUpdateConfig(config.copy(showSenderLogo = it))
+        }
+        SwitchRow("Background logo watermark", config.showLogoWatermark) {
+            onUpdateConfig(config.copy(showLogoWatermark = it))
+        }
+        SwitchRow("Key info & smart actions", config.showKeyInfo) {
+            onUpdateConfig(config.copy(showKeyInfo = it))
+        }
+        Text(
+            "Key info pills pick out tracking numbers, amounts, codes, dates and phone numbers. " +
+                "Tap one to track the parcel, copy it, call, or add it to your calendar.",
+            color = TextSecondary,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+    }
+
+    Text("Bin side", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        listOf(false to "Left", true to "Right").forEach { (right, label) ->
+            val selected = config.binOnRight == right
+            OptionCard(
+                selected,
+                accentColor,
+                onClick = { onUpdateConfig(config.copy(binOnRight = right)) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("$label${if (right) " (default)" else ""}", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (right) "Pull right to bin, left to archive" else "Pull left to bin, right to archive",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+                RadioDot(selected, accentColor)
+            }
+        }
+    }
+    Text(
+        "Match it to where the Bin sits in your bottom bar so the crumpled card drops straight in.",
+        color = TextSecondary,
+        fontSize = 11.sp
+    )
+
     GlassPanel(accentColor) {
         Text("Card corner radius: ${config.cardCornerRadiusDp}dp", color = TextPrimary, fontSize = 14.sp)
         Slider(
@@ -903,6 +1077,25 @@ private fun SyncSection(
         }
         SwitchRow("Allow showing older images on tap", config.downloadOlderImagesOnTap) {
             onUpdateConfig(config.copy(downloadOlderImagesOnTap = it))
+        }
+    }
+}
+
+@Composable
+private fun DensityPreview(density: CardDensity, accentColor: Color) {
+    val line = TextSecondary.copy(alpha = 0.45f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(LocalGlassPalette.current.surface(Color(0xFF0A131C)))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(Modifier.fillMaxWidth(0.55f).height(5.dp).clip(RoundedCornerShape(50)).background(accentColor.copy(alpha = 0.8f)))
+        Box(Modifier.fillMaxWidth(0.85f).height(4.dp).clip(RoundedCornerShape(50)).background(TextPrimary.copy(alpha = 0.6f)))
+        repeat(density.previewLines) { i ->
+            Box(Modifier.fillMaxWidth(if (i == density.previewLines - 1) 0.6f else 1f).height(3.dp).clip(RoundedCornerShape(50)).background(line))
         }
     }
 }
