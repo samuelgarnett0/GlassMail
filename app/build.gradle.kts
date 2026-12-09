@@ -20,15 +20,33 @@ android {
         applicationId = "com.leumas.glassmail"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3.4-alpha"
+        versionCode = 10
+        versionName = "0.7.0-alpha"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    // CI signs every build with one fixed key (GitHub secret GLASSMAIL_KEYSTORE_B64) so that in-app
+    // updates can install over the previous version. Local builds keep the normal debug key.
+    val updateKeystore = System.getenv("GLASSMAIL_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (updateKeystore != null) {
+            create("updates") {
+                storeFile = updateKeystore
+                storeType = "pkcs12"
+                storePassword = System.getenv("GLASSMAIL_KEYSTORE_PASSWORD") ?: "glassmail"
+                keyAlias = "glassmail"
+                keyPassword = System.getenv("GLASSMAIL_KEYSTORE_PASSWORD") ?: "glassmail"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (updateKeystore != null) signingConfig = signingConfigs.getByName("updates")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -86,4 +104,7 @@ dependencies {
     // HTML Email & Image Extraction + Async Image Rendering
     implementation("org.jsoup:jsoup:1.18.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

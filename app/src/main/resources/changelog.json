@@ -1,0 +1,87 @@
+[
+  {
+    "version": "0.7.0",
+    "date": "9 Dec 2026",
+    "title": "Updates inside the app",
+    "changes": [
+      "GlassMail now checks for new versions itself. A pill at the top of the Inbox tells you when one is ready.",
+      "Tap the pill to see what's changed, then Update now to download and install it, without going to GitHub.",
+      "Settings → What's new has a Check for updates button and an option to turn automatic checks off.",
+      "The changelog is now one shared file, so the notes in the app and on each GitHub release always match."
+    ]
+  },
+  {
+    "version": "0.6.1",
+    "date": "9 Dec 2026",
+    "title": "Cleaner logos",
+    "changes": [
+      "Any logo on a tile (white like Amazon's, or coloured) now fills its circle with the tile's colour. This includes tiles with rounded corners.",
+      "The faded logo behind each card no longer shows a white box: the tile is cut away and only the logo stays.",
+      "New \"Big logo\" style: a large faded logo cut off by the card's edge (Settings → Cards & Gestures).",
+      "Your profile picture is now solid, so the account name pill under it looks clean."
+    ]
+  },
+  {
+    "version": "0.6.0",
+    "date": "9 Dec 2026",
+    "title": "Wide screens, smart actions & account names",
+    "changes": [
+      "Two or three columns of cards on an open foldable or a tablet (Settings → Cards & Gestures → Columns).",
+      "New card options: Compact / Comfortable / Spacious, hide the round logo, the background logo or the key info.",
+      "Smart actions on key info: track a parcel on the carrier's site, copy amounts and codes, call phone numbers, add appointments and due dates to your calendar.",
+      "Pull right to bin, so the crumpled card drops straight into the Bin. Pull left to archive. You can swap sides in Settings.",
+      "Swipe your picture left or right to jump between email accounts.",
+      "Give each account a name (e.g. \"Gmail\", \"Main\"). It shows in a pill under your picture.",
+      "Square logos (like Hotel Chocolat's) now fill their circle with their own background colour.",
+      "Mark as spam (and Not spam) from an open email or the quick summary.",
+      "This changelog, plus a \"What's new\" popup after each update."
+    ]
+  },
+  {
+    "version": "0.5.1",
+    "date": "9 Dec 2026",
+    "title": "Quick glance is back",
+    "changes": [
+      "Quick glance carousel of important mail at the top of the Inbox.",
+      "Collapsible date sections: daily, then weekly, monthly and yearly. All adjustable.",
+      "Flicking through a stack works even when the flick starts gently.",
+      "The Liquid lens refracts like real glass on Android 13+, and wobbles like liquid as it moves."
+    ]
+  },
+  {
+    "version": "0.5.0",
+    "date": "9 Dec 2026",
+    "title": "Day & night",
+    "changes": [
+      "Day & night cycle with seven colour themes, each with a day and night look.",
+      "Bottom bar icon sets: Outlined, Filled, Rounded, Sharp, Playful.",
+      "Cleaner header: just your picture, centred or left, hiding as you scroll.",
+      "Choose where search and compose go.",
+      "Optional sideways browsing through stacks, and an adjustable flick sensitivity.",
+      "Cards glow in the colour of the sender's logo; spam glows red with a warning.",
+      "Key info says what an amount is: refund, pay per hour, amount due, total, discount."
+    ]
+  },
+  {
+    "version": "0.4.1",
+    "date": "9 Dec 2026",
+    "title": "Liquid lens",
+    "changes": [
+      "New default bottom bar: a glass bubble that magnifies the selected tab. The old pill is still in Settings."
+    ]
+  },
+  {
+    "version": "0.4.0",
+    "date": "9 Dec 2026",
+    "title": "Stay signed in",
+    "changes": [
+      "You stay signed in when you leave the app.",
+      "Welcome page, full-screen sign-in and settings, profile photo.",
+      "Sender logos from several sources, cached on your phone.",
+      "Emails render properly: no more big gaps or giant icons.",
+      "Flick up and down through a sender's stack.",
+      "Hold or pull up Inbox for categories; bottom bar label options.",
+      "The crumple-into-the-Bin animation is back."
+    ]
+  }
+]

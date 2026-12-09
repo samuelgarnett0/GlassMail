@@ -25,7 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leumas.glassmail.ui.theme.LocalGlassPalette
 import com.leumas.glassmail.domain.EmailInfoExtractor
+import com.leumas.glassmail.ui.components.KeyInfoPill
 import com.leumas.glassmail.domain.SenderBrandResolver
 import com.leumas.glassmail.model.EmailMessage
 import com.leumas.glassmail.ui.theme.TextPrimary
@@ -37,13 +39,14 @@ fun QuickSummarySheet(
     email: EmailMessage,
     accentColor: Color,
     onOpenFull: (EmailMessage) -> Unit,
+    onToggleSpam: (EmailMessage) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val brand = remember(email.senderName, email.senderEmail) {
         SenderBrandResolver.resolve(email.senderName, email.senderEmail)
     }
     val pills = remember(email.id, email.subject, email.body) {
-        EmailInfoExtractor.extractPills(email.subject, email.body, maxPills = 3)
+        EmailInfoExtractor.extractPills(email.subject, email.body, maxPills = 4, html = email.htmlBody, senderEmail = email.senderEmail)
     }
     val cleanSummary = remember(email.body) {
         email.body.substringBefore("\n\n[IMAGES]\n")
@@ -55,7 +58,7 @@ fun QuickSummarySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C1620)
+        containerColor = LocalGlassPalette.current.sheet
     ) {
         Column(
             modifier = Modifier
@@ -72,7 +75,7 @@ fun QuickSummarySheet(
             )
             Text(
                 text = email.subject,
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -88,18 +91,7 @@ fun QuickSummarySheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     pills.forEach { pill ->
-                        Surface(
-                            color = brand.brandColor.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(
-                                text = pill.label,
-                                color = brand.brandColor,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+                        KeyInfoPill(pill, tint = brand.brandColor, fontSize = 12.sp)
                     }
                 }
             }
@@ -111,7 +103,17 @@ fun QuickSummarySheet(
                 lineHeight = 20.sp
             )
 
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val isSpam = email.destination == com.leumas.glassmail.model.MailDestination.SPAM
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        onToggleSpam(email)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isSpam) accentColor else com.leumas.glassmail.ui.theme.ScamRed)
+                ) {
+                    Text(if (isSpam) "Not spam" else "Spam", fontWeight = FontWeight.SemiBold)
+                }
                 Button(
                     onClick = {
                         onDismiss()
@@ -121,7 +123,7 @@ fun QuickSummarySheet(
                         containerColor = accentColor,
                         contentColor = Color(0xFF04131D)
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text("Open Full Email", fontWeight = FontWeight.Bold)
                 }

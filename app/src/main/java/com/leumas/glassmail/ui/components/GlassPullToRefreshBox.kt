@@ -53,6 +53,8 @@ fun GlassPullToRefreshBox(
     hapticsEnabled: Boolean = true,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Extra space above the spinner, e.g. for a header drawn over the list. */
+    indicatorTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -173,7 +175,7 @@ fun GlassPullToRefreshBox(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
+                    .padding(top = 8.dp + indicatorTopPadding)
                     .offset { IntOffset(0, (pullOffset.value * 0.55f).roundToInt()) }
                     .size(46.dp)
                     .graphicsLayer {
